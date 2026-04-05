@@ -1,3 +1,18 @@
+This is the README file for Wolf4SDL-mlook. (https://github.com/gapf2010/wolf4sdl-mlook)
+It's based on Wolf4SDL 1.6 (https://github.com/lazd/wolf4sdl)
+
+Changelog:
+
+Version 0.1
+
+- Initial release
+- Mouselook added
+- Always Run added
+
+Original README.txt file fow Wolf4SDL follows below.
+
+=============================================================================
+
 Wolf4SDL by Moritz "Ripper" Kroll (http://www.chaos-software.de.vu)
 Original Wolfenstein 3D by id Software (http://www.idsoftware.com)
 =============================================================================
