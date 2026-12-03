@@ -1703,7 +1703,7 @@ void    ThreeDRefresh (void)
 
     if (fizzlein)
     {
-        FizzleFade(screenBuffer, screen, 0, 0,
+        FizzleFade(screenBuffer, 0, 0,
             screenWidth, screenHeight, 20, false);
         fizzlein = false;
 
@@ -1722,8 +1722,7 @@ void    ThreeDRefresh (void)
             US_Print(" fps");
         }
 #endif
-        SDL_BlitSurface(screenBuffer, NULL, screen, NULL);
-        SDL_UpdateRect(screen, 0, 0, 0, 0);
+        VL_UpdateScreen();
     }
 
 #ifndef REMDEBUG

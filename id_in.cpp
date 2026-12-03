@@ -659,5 +659,5 @@ bool IN_IsInputGrabbed()
 
 void IN_CenterMouse()
 {
-    SDL_WarpMouse(screenWidth / 2, screenHeight / 2);
+    SDL_WarpMouse(screen->w / 2, screen->h / 2);
 }

@@ -87,6 +87,165 @@ void	VL_Shutdown (void)
 =======================
 */
 
+//
+// The game always renders into the 8-bit surface screenBuffer
+// (screenWidth x screenHeight). To present a frame, it is copied into
+// frontBuffer (which always holds the frame currently shown, so that
+// FizzleFade and palette changes can work on it) and then scaled into
+// a 4:3 rectangle centered on the real video surface. The remaining
+// area is left black (letterbox/pillarbox).
+//
+
+SDL_Surface *frontBuffer = NULL;
+SDL_Rect presentRect;
+
+static Uint32 colorMap[256];
+static unsigned *presentXLookup = NULL;
+static unsigned *presentYLookup = NULL;
+
+static void VL_UpdateColorMap (void)
+{
+    if(screen->format->BytesPerPixel == 1)
+    {
+        SDL_SetPalette(screen, SDL_LOGPAL | SDL_PHYSPAL, curpal, 0, 256);
+        for(int i = 0; i < 256; i++)
+            colorMap[i] = i;
+    }
+    else
+    {
+        for(int i = 0; i < 256; i++)
+            colorMap[i] = SDL_MapRGB(screen->format, curpal[i].r, curpal[i].g, curpal[i].b);
+    }
+}
+
+static void VL_CalcPresentRect (unsigned width, unsigned height)
+{
+    unsigned w = width;
+    unsigned h = width * 3 / 4;
+    if(h > height)
+    {
+        h = height;
+        w = height * 4 / 3;
+    }
+
+    presentRect.x = (Sint16) ((width - w) / 2);
+    presentRect.y = (Sint16) ((height - h) / 2);
+    presentRect.w = (Uint16) w;
+    presentRect.h = (Uint16) h;
+
+    free(presentXLookup);
+    free(presentYLookup);
+    presentXLookup = (unsigned *) malloc(w * sizeof(unsigned));
+    CHECKMALLOCRESULT(presentXLookup);
+    presentYLookup = (unsigned *) malloc(h * sizeof(unsigned));
+    CHECKMALLOCRESULT(presentYLookup);
+
+    for(unsigned x = 0; x < w; x++)
+        presentXLookup[x] = x * screenWidth / w;
+    for(unsigned y = 0; y < h; y++)
+        presentYLookup[y] = y * screenHeight / h;
+}
+
+/*
+=======================
+=
+= VL_PresentFrontBuffer
+=
+= Scales frontBuffer into presentRect on the video surface and shows it.
+=
+=======================
+*/
+
+void VL_PresentFrontBuffer (void)
+{
+    if(SDL_MUSTLOCK(screen) && SDL_LockSurface(screen) < 0)
+        return;
+
+    const unsigned bpp = screen->format->BytesPerPixel;
+    const unsigned w = presentRect.w;
+    const unsigned h = presentRect.h;
+    byte *src = (byte *) frontBuffer->pixels;
+    byte *dest = (byte *) screen->pixels + presentRect.y * screen->pitch + presentRect.x * bpp;
+    byte *prevrow = NULL;
+    unsigned prevsy = (unsigned) -1;
+
+    for(unsigned dy = 0; dy < h; dy++, dest += screen->pitch)
+    {
+        unsigned sy = presentYLookup[dy];
+        if(sy == prevsy)
+        {
+            // Same source line as the previous one: just copy it
+            memcpy(dest, prevrow, w * bpp);
+            continue;
+        }
+        prevsy = sy;
+        prevrow = dest;
+
+        const byte *srcrow = src + sy * frontBuffer->pitch;
+        switch(bpp)
+        {
+            case 1:
+                for(unsigned dx = 0; dx < w; dx++)
+                    dest[dx] = srcrow[presentXLookup[dx]];
+                break;
+            case 2:
+            {
+                Uint16 *d = (Uint16 *) dest;
+                for(unsigned dx = 0; dx < w; dx++)
+                    d[dx] = (Uint16) colorMap[srcrow[presentXLookup[dx]]];
+                break;
+            }
+            case 3:
+                for(unsigned dx = 0; dx < w; dx++)
+                    memcpy(dest + dx * 3, &colorMap[srcrow[presentXLookup[dx]]], 3);
+                break;
+            default:
+            {
+                Uint32 *d = (Uint32 *) dest;
+                for(unsigned dx = 0; dx < w; dx++)
+                    d[dx] = colorMap[srcrow[presentXLookup[dx]]];
+                break;
+            }
+        }
+    }
+
+    if(SDL_MUSTLOCK(screen))
+        SDL_UnlockSurface(screen);
+
+    SDL_UpdateRect(screen, presentRect.x, presentRect.y, presentRect.w, presentRect.h);
+}
+
+/*
+=======================
+=
+= VL_UpdateScreen
+=
+= Shows the contents of screenBuffer.
+=
+=======================
+*/
+
+void VL_UpdateScreen (void)
+{
+    byte *src = VL_LockSurface(screenBuffer);
+    if(src)
+    {
+        byte *dest = (byte *) frontBuffer->pixels;
+        for(unsigned y = 0; y < screenHeight; y++)
+            memcpy(dest + y * frontBuffer->pitch, src + y * screenBuffer->pitch, screenWidth);
+        VL_UnlockSurface(screenBuffer);
+    }
+    VL_PresentFrontBuffer();
+}
+
+/*
+=======================
+=
+= VL_SetVGAPlaneMode
+=
+=======================
+*/
+
 void	VL_SetVGAPlaneMode (void)
 {
 #ifndef _arch_dreamcast
@@ -97,23 +256,37 @@ void	VL_SetVGAPlaneMode (void)
 #endif
 #endif
 
+    // Must be called before the first SDL_SetVideoMode to get the desktop size
+    const SDL_VideoInfo *vidInfo = SDL_GetVideoInfo();
+
     if(screenBits == -1)
-    {
-        const SDL_VideoInfo *vidInfo = SDL_GetVideoInfo();
         screenBits = vidInfo->vfmt->BitsPerPixel;
+
+    // Fullscreen uses the desktop resolution, so the monitor does not stretch
+    // the picture. A window gets a 4:3 size based on the game resolution.
+    unsigned displayWidth = screenWidth;
+    unsigned displayHeight = screenWidth * 3 / 4;
+    if(fullscreen && vidInfo->current_w > 0 && vidInfo->current_h > 0)
+    {
+        displayWidth = vidInfo->current_w;
+        displayHeight = vidInfo->current_h;
     }
 
-    screen = SDL_SetVideoMode(screenWidth, screenHeight, screenBits,
-        SDL_SWSURFACE | (screenBits == 8 ? SDL_HWPALETTE : 0) | (fullscreen ? SDL_FULLSCREEN : 0));
+    Uint32 flags = SDL_SWSURFACE | (screenBits == 8 ? SDL_HWPALETTE : 0) | (fullscreen ? SDL_FULLSCREEN : 0);
+    screen = SDL_SetVideoMode(displayWidth, displayHeight, screenBits, flags);
+    if(!screen && fullscreen)
+    {
+        // Fall back to a mode with the size of the game resolution
+        screen = SDL_SetVideoMode(screenWidth, screenHeight, screenBits, flags);
+    }
     if(!screen)
     {
-        printf("Unable to set %ix%ix%i video mode: %s\n", screenWidth,
-            screenHeight, screenBits, SDL_GetError());
+        printf("Unable to set %ix%ix%i video mode: %s\n", displayWidth,
+            displayHeight, screenBits, SDL_GetError());
         exit(1);
     }
     SDL_ShowCursor(SDL_DISABLE);
 
-    SDL_SetColors(screen, gamepal, 0, 256);
     memcpy(curpal, gamepal, sizeof(SDL_Color) * 256);
 
     screenBuffer = SDL_CreateRGBSurface(SDL_SWSURFACE, screenWidth,
@@ -124,6 +297,22 @@ void	VL_SetVGAPlaneMode (void)
         exit(1);
     }
     SDL_SetColors(screenBuffer, gamepal, 0, 256);
+
+    frontBuffer = SDL_CreateRGBSurface(SDL_SWSURFACE, screenWidth,
+        screenHeight, 8, 0, 0, 0, 0);
+    if(!frontBuffer)
+    {
+        printf("Unable to create front buffer surface: %s\n", SDL_GetError());
+        exit(1);
+    }
+    SDL_FillRect(frontBuffer, NULL, 0);
+
+    VL_UpdateColorMap();
+    VL_CalcPresentRect(screen->w, screen->h);
+
+    // Clear the whole display once, the borders are never drawn to again
+    SDL_FillRect(screen, NULL, SDL_MapRGB(screen->format, 0, 0, 0));
+    SDL_UpdateRect(screen, 0, 0, 0, 0);
 
     screenPitch = screen->pitch;
     bufferPitch = screenBuffer->pitch;
@@ -206,14 +395,8 @@ void VL_SetColor	(int color, int red, int green, int blue)
     SDL_Color col = { (Uint8)red, (Uint8)green, (Uint8)blue };
     curpal[color] = col;
 
-    if(screenBits == 8)
-        SDL_SetPalette(screen, SDL_PHYSPAL, &col, color, 1);
-    else
-    {
-        SDL_SetPalette(curSurface, SDL_LOGPAL, &col, color, 1);
-        SDL_BlitSurface(curSurface, NULL, screen, NULL);
-        SDL_UpdateRect(screen, 0, 0, 0, 0);
-    }
+    VL_UpdateColorMap();
+    VL_UpdateScreen();
 }
 
 //===========================================================================
@@ -248,14 +431,8 @@ void VL_SetPalette (SDL_Color *palette)
 {
     memcpy(curpal, palette, sizeof(SDL_Color) * 256);
 
-    if(screenBits == 8)
-        SDL_SetPalette(screen, SDL_PHYSPAL, palette, 0, 256);
-    else
-    {
-        SDL_SetPalette(curSurface, SDL_LOGPAL, palette, 0, 256);
-        SDL_BlitSurface(curSurface, NULL, screen, NULL);
-        SDL_UpdateRect(screen, 0, 0, 0, 0);
-    }
+    VL_UpdateColorMap();
+    VL_UpdateScreen();
 }
 
 

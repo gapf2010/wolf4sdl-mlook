@@ -350,8 +350,8 @@ void PollMouseMove (void)
     if(IN_IsInputGrabbed())
         IN_CenterMouse();
 
-    mousexmove -= screenWidth / 2;
-    mouseymove -= screenHeight / 2;
+    mousexmove -= screen->w / 2;
+    mouseymove -= screen->h / 2;
 
 
     if (!mouselookenabled) {

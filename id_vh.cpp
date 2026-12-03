@@ -115,8 +115,7 @@ void VW_MeasurePropString (const char *string, word *width, word *height)
 
 void VH_UpdateScreen()
 {
-	SDL_BlitSurface(screenBuffer, NULL, screen, NULL);
-	SDL_UpdateRect(screen, 0, 0, 0, 0);
+	VL_UpdateScreen();
 }
 
 
@@ -337,7 +336,7 @@ void VH_Startup()
     rndmask = rndmasks[rndbits - 17];
 }
 
-boolean FizzleFade (SDL_Surface *source, SDL_Surface *dest,	int x1, int y1,
+boolean FizzleFade (SDL_Surface *source, int x1, int y1,
     unsigned width, unsigned height, unsigned frames, boolean abortable)
 {
 	unsigned x,y,p,frame,pixperframe;
@@ -355,12 +354,11 @@ boolean FizzleFade (SDL_Surface *source, SDL_Surface *dest,	int x1, int y1,
 		if (abortable && IN_CheckAck ())
 		{
 		    VL_UnlockSurface(source);
-            SDL_BlitSurface(screenBuffer, NULL, screen, NULL);
-            SDL_UpdateRect(screen, 0, 0, 0, 0);
+            VL_UpdateScreen();
 			return true;
 		}
 
-		byte *destptr = VL_LockSurface(dest);
+		byte *destptr = (byte *) frontBuffer->pixels;
 
 		for (p=0;p<pixperframe;p++)
 		{
@@ -389,31 +387,19 @@ boolean FizzleFade (SDL_Surface *source, SDL_Surface *dest,	int x1, int y1,
 			// copy one pixel
 			//
 
-			if(screenBits == 8)
-			{
-				*(destptr + (y1 + y) * dest->pitch + x1 + x)
-					= *(srcptr + (y1 + y) * source->pitch + x1 + x);
-			}
-			else
-			{
-				byte col = *(srcptr + (y1 + y) * source->pitch + x1 + x);
-				uint32_t fullcol = SDL_MapRGB(dest->format, curpal[col].r, curpal[col].g, curpal[col].b);
-				memcpy(destptr + (y1 + y) * dest->pitch + (x1 + x) * dest->format->BytesPerPixel,
-						&fullcol, dest->format->BytesPerPixel);
-			}
+			*(destptr + (y1 + y) * frontBuffer->pitch + x1 + x)
+				= *(srcptr + (y1 + y) * source->pitch + x1 + x);
 
 			if (rndval == 0)		// entire sequence has been completed
                 goto finished;
 		}
-        VL_UnlockSurface(dest);
-        SDL_UpdateRect(dest, 0, 0, 0, 0);
+        VL_PresentFrontBuffer();
 		frame++;
         Delay(frame-GetTimeCount());        // don't go too fast
 	} while (1);
 
 finished:
     VL_UnlockSurface(source);
-    VL_UnlockSurface(dest);
-    SDL_UpdateRect(dest, 0, 0, 0, 0);
+    VL_PresentFrontBuffer();
 	return false;
 }

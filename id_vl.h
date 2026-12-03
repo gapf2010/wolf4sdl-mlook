@@ -11,7 +11,8 @@ void Quit (const char *error,...);
 
 //===========================================================================
 
-extern SDL_Surface *screen, *screenBuffer, *curSurface;
+extern SDL_Surface *screen, *screenBuffer, *curSurface, *frontBuffer;
+extern SDL_Rect presentRect;
 
 extern  boolean  fullscreen;
 extern  unsigned screenWidth, screenHeight, screenBits, screenPitch, bufferPitch, curPitch;
@@ -33,6 +34,9 @@ extern SDL_Color gamepal[256];
 void VL_SetVGAPlaneMode (void);
 void VL_SetTextMode (void);
 void VL_Shutdown (void);
+
+void VL_UpdateScreen (void);
+void VL_PresentFrontBuffer (void);
 
 void VL_ConvertPalette(byte *srcpal, SDL_Color *destpal, int numColors);
 void VL_FillPalette (int red, int green, int blue);
