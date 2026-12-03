@@ -8,6 +8,9 @@ Unreleased
 - The picture always keeps a 4:3 aspect ratio. In fullscreen the game uses
   the desktop resolution and adds black bars on widescreen displays;
   windowed mode opens a 4:3 window (640x480 for the default 640x400).
+- Ported from SDL 1.2 + SDL_mixer to SDL3. The window can be resized and
+  Alt+Enter toggles fullscreen. See BUILDING.md for building instructions.
+- Removed the Dreamcast and GP2X ports.
 
 Version 0.1
 

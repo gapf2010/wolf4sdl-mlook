@@ -36,7 +36,7 @@ boolean MousePresent;
 
 
 // 	Global variables
-volatile boolean    Keyboard[SDLK_LAST];
+volatile boolean    Keyboard[SDL_SCANCODE_COUNT];
 volatile boolean	Paused;
 volatile char		LastASCII;
 volatile ScanCode	LastScan;
@@ -61,6 +61,9 @@ static int JoyNumHats;
 
 static bool GrabInput = false;
 
+// Mouse movement accumulated since the last IN_CenterMouse() call
+static float MouseOffsetX, MouseOffsetY;
+
 /*
 =============================================================================
 
@@ -68,44 +71,6 @@ static bool GrabInput = false;
 
 =============================================================================
 */
-byte        ASCIINames[] =		// Unshifted ASCII for scan codes       // TODO: keypad
-{
-//	 0   1   2   3   4   5   6   7   8   9   A   B   C   D   E   F
-	0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,8  ,9  ,0  ,0  ,0  ,13 ,0  ,0  ,	// 0
-    0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,27 ,0  ,0  ,0  ,	// 1
-	' ',0  ,0  ,0  ,0  ,0  ,0  ,39 ,0  ,0  ,'*','+',',','-','.','/',	// 2
-	'0','1','2','3','4','5','6','7','8','9',0  ,';',0  ,'=',0  ,0  ,	// 3
-	'`','a','b','c','d','e','f','g','h','i','j','k','l','m','n','o',	// 4
-	'p','q','r','s','t','u','v','w','x','y','z','[',92 ,']',0  ,0  ,	// 5
-	0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,	// 6
-	0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0		// 7
-};
-byte ShiftNames[] =		// Shifted ASCII for scan codes
-{
-//	 0   1   2   3   4   5   6   7   8   9   A   B   C   D   E   F
-	0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,8  ,9  ,0  ,0  ,0  ,13 ,0  ,0  ,	// 0
-    0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,27 ,0  ,0  ,0  ,	// 1
-	' ',0  ,0  ,0  ,0  ,0  ,0  ,34 ,0  ,0  ,'*','+','<','_','>','?',	// 2
-	')','!','@','#','$','%','^','&','*','(',0  ,':',0  ,'+',0  ,0  ,	// 3
-	'~','A','B','C','D','E','F','G','H','I','J','K','L','M','N','O',	// 4
-	'P','Q','R','S','T','U','V','W','X','Y','Z','{','|','}',0  ,0  ,	// 5
-	0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,	// 6
-	0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0		// 7
-};
-byte SpecialNames[] =	// ASCII for 0xe0 prefixed codes
-{
-//	 0   1   2   3   4   5   6   7   8   9   A   B   C   D   E   F
-	0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,	// 0
-	0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,13 ,0  ,0  ,0  ,	// 1
-	0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,	// 2
-	0  ,0  ,0  ,0  ,0  ,'/',0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,	// 3
-	0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,	// 4
-	0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,	// 5
-	0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,	// 6
-	0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0  ,0   	// 7
-};
-
-
 static	boolean		IN_Started;
 
 static	Direction	DirTable[] =		// Quick lookup for total direction
@@ -125,10 +90,10 @@ static	Direction	DirTable[] =		// Quick lookup for total direction
 static int
 INL_GetMouseButtons(void)
 {
-    int buttons = SDL_GetMouseState(NULL, NULL);
-    int middlePressed = buttons & SDL_BUTTON(SDL_BUTTON_MIDDLE);
-    int rightPressed = buttons & SDL_BUTTON(SDL_BUTTON_RIGHT);
-    buttons &= ~(SDL_BUTTON(SDL_BUTTON_MIDDLE) | SDL_BUTTON(SDL_BUTTON_RIGHT));
+    int buttons = (int) SDL_GetMouseState(NULL, NULL);
+    int middlePressed = buttons & SDL_BUTTON_MASK(SDL_BUTTON_MIDDLE);
+    int rightPressed = buttons & SDL_BUTTON_MASK(SDL_BUTTON_RIGHT);
+    buttons &= ~(SDL_BUTTON_MASK(SDL_BUTTON_MIDDLE) | SDL_BUTTON_MASK(SDL_BUTTON_RIGHT));
     if(middlePressed) buttons |= 1 << 2;
     if(rightPressed) buttons |= 1 << 1;
 
@@ -149,18 +114,13 @@ void IN_GetJoyDelta(int *dx,int *dy)
         return;
     }
 
-    SDL_JoystickUpdate();
-#ifdef _arch_dreamcast
-    int x = 0;
-    int y = 0;
-#else
-    int x = SDL_JoystickGetAxis(Joystick, 0) >> 8;
-    int y = SDL_JoystickGetAxis(Joystick, 1) >> 8;
-#endif
+    SDL_UpdateJoysticks();
+    int x = SDL_GetJoystickAxis(Joystick, 0) >> 8;
+    int y = SDL_GetJoystickAxis(Joystick, 1) >> 8;
 
     if(param_joystickhat != -1)
     {
-        uint8_t hatState = SDL_JoystickGetHat(Joystick, param_joystickhat);
+        uint8_t hatState = SDL_GetJoystickHat(Joystick, param_joystickhat);
         if(hatState & SDL_HAT_RIGHT)
             x += 127;
         else if(hatState & SDL_HAT_LEFT)
@@ -196,9 +156,9 @@ void IN_GetJoyFineDelta(int *dx, int *dy)
         return;
     }
 
-    SDL_JoystickUpdate();
-    int x = SDL_JoystickGetAxis(Joystick, 0);
-    int y = SDL_JoystickGetAxis(Joystick, 1);
+    SDL_UpdateJoysticks();
+    int x = SDL_GetJoystickAxis(Joystick, 0);
+    int y = SDL_GetJoystickAxis(Joystick, 1);
 
     if(x < -128) x = -128;
     else if(x > 127) x = 127;
@@ -222,11 +182,11 @@ int IN_JoyButtons()
 {
     if(!Joystick) return 0;
 
-    SDL_JoystickUpdate();
+    SDL_UpdateJoysticks();
 
     int res = 0;
     for(int i = 0; i < JoyNumButtons && i < 32; i++)
-        res |= SDL_JoystickGetButton(Joystick, i) << i;
+        res |= (SDL_GetJoystickButton(Joystick, i) ? 1 : 0) << i;
     return res;
 }
 
@@ -235,106 +195,112 @@ boolean IN_JoyPresent()
     return Joystick != NULL;
 }
 
+static void IN_SetGrab(bool grab)
+{
+    GrabInput = grab;
+    if(window)
+        SDL_SetWindowRelativeMouseMode(window, grab);
+    MouseOffsetX = MouseOffsetY = 0;
+}
+
+// Maps keys with the same meaning to the one the game checks for
+static ScanCode IN_TranslateScan(SDL_Scancode scan, SDL_Keymod mod)
+{
+    switch(scan)
+    {
+        case SDL_SCANCODE_KP_ENTER: return SDL_SCANCODE_RETURN;
+        case SDL_SCANCODE_RSHIFT:   return SDL_SCANCODE_LSHIFT;
+        case SDL_SCANCODE_RALT:     return SDL_SCANCODE_LALT;
+        case SDL_SCANCODE_RCTRL:    return SDL_SCANCODE_LCTRL;
+        default: break;
+    }
+
+    if((mod & SDL_KMOD_NUM) == 0)
+    {
+        switch(scan)
+        {
+            case SDL_SCANCODE_KP_2: return SDL_SCANCODE_DOWN;
+            case SDL_SCANCODE_KP_4: return SDL_SCANCODE_LEFT;
+            case SDL_SCANCODE_KP_6: return SDL_SCANCODE_RIGHT;
+            case SDL_SCANCODE_KP_8: return SDL_SCANCODE_UP;
+            default: break;
+        }
+    }
+    return scan;
+}
+
 static void processEvent(SDL_Event *event)
 {
     switch (event->type)
     {
         // exit if the window is closed
-        case SDL_QUIT:
+        case SDL_EVENT_QUIT:
             Quit(NULL);
+            break;
+
+        // redraw the last frame when the window needs it (e.g. resized)
+        case SDL_EVENT_WINDOW_EXPOSED:
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+            VL_PresentFrontBuffer();
+            break;
 
         // check for keypresses
-        case SDL_KEYDOWN:
+        case SDL_EVENT_KEY_DOWN:
         {
-            if(event->key.keysym.sym==SDLK_SCROLLOCK || event->key.keysym.sym==SDLK_F12)
+            SDL_Scancode scan = event->key.scancode;
+            SDL_Keymod mod = event->key.mod;
+
+            if(scan == SDL_SCANCODE_SCROLLLOCK || scan == SDL_SCANCODE_F12)
             {
-                GrabInput = !GrabInput;
-                SDL_WM_GrabInput(GrabInput ? SDL_GRAB_ON : SDL_GRAB_OFF);
+                if(!event->key.repeat)
+                    IN_SetGrab(!GrabInput);
                 return;
             }
 
-            LastScan = event->key.keysym.sym;
-            SDLMod mod = SDL_GetModState();
+            if((scan == SDL_SCANCODE_RETURN || scan == SDL_SCANCODE_KP_ENTER) && (mod & SDL_KMOD_ALT))
+            {
+                if(!event->key.repeat)
+                    VL_ToggleFullscreen();
+                return;
+            }
+
+            LastScan = IN_TranslateScan(scan, mod);
             if(Keyboard[sc_Alt])
             {
-                if(LastScan==SDLK_F4)
+                if(LastScan==SDL_SCANCODE_F4)
                     Quit(NULL);
             }
 
-            if(LastScan == SDLK_KP_ENTER) LastScan = SDLK_RETURN;
-            else if(LastScan == SDLK_RSHIFT) LastScan = SDLK_LSHIFT;
-            else if(LastScan == SDLK_RALT) LastScan = SDLK_LALT;
-            else if(LastScan == SDLK_RCTRL) LastScan = SDLK_LCTRL;
-            else
-            {
-                if((mod & KMOD_NUM) == 0)
-                {
-                    switch(LastScan)
-                    {
-                        case SDLK_KP2: LastScan = SDLK_DOWN; break;
-                        case SDLK_KP4: LastScan = SDLK_LEFT; break;
-                        case SDLK_KP6: LastScan = SDLK_RIGHT; break;
-                        case SDLK_KP8: LastScan = SDLK_UP; break;
-                    }
-                }
-            }
+            // ASCII value of the key according to the keyboard layout,
+            // including shift and caps lock (used for text input)
+            SDL_Keycode key = SDL_GetKeyFromScancode(scan, mod, false);
+            if(key == SDLK_KP_ENTER) key = SDLK_RETURN;
+            if(key < 128 && (key >= ' ' || key == SDLK_BACKSPACE || key == SDLK_TAB
+                    || key == SDLK_RETURN || key == SDLK_ESCAPE) && key != SDLK_DELETE)
+                LastASCII = (char) key;
 
-            int sym = LastScan;
-            if(sym >= 'a' && sym <= 'z')
-                sym -= 32;  // convert to uppercase
-
-            if(mod & (KMOD_SHIFT | KMOD_CAPS))
-            {
-                if(sym < lengthof(ShiftNames) && ShiftNames[sym])
-                    LastASCII = ShiftNames[sym];
-            }
-            else
-            {
-                if(sym < lengthof(ASCIINames) && ASCIINames[sym])
-                    LastASCII = ASCIINames[sym];
-            }
-            if(LastScan<SDLK_LAST)
+            if(LastScan < SDL_SCANCODE_COUNT)
                 Keyboard[LastScan] = 1;
-            if(LastScan == SDLK_PAUSE)
+            if(LastScan == SDL_SCANCODE_PAUSE)
                 Paused = true;
             break;
-		}
+        }
 
-        case SDL_KEYUP:
+        case SDL_EVENT_KEY_UP:
         {
-            int key = event->key.keysym.sym;
-            if(key == SDLK_KP_ENTER) key = SDLK_RETURN;
-            else if(key == SDLK_RSHIFT) key = SDLK_LSHIFT;
-            else if(key == SDLK_RALT) key = SDLK_LALT;
-            else if(key == SDLK_RCTRL) key = SDLK_LCTRL;
-            else
-            {
-                if((SDL_GetModState() & KMOD_NUM) == 0)
-                {
-                    switch(key)
-                    {
-                        case SDLK_KP2: key = SDLK_DOWN; break;
-                        case SDLK_KP4: key = SDLK_LEFT; break;
-                        case SDLK_KP6: key = SDLK_RIGHT; break;
-                        case SDLK_KP8: key = SDLK_UP; break;
-                    }
-                }
-            }
-
-            if(key<SDLK_LAST)
+            ScanCode key = IN_TranslateScan(event->key.scancode, event->key.mod);
+            if(key < SDL_SCANCODE_COUNT)
                 Keyboard[key] = 0;
             break;
         }
 
-#ifdef GP2X
-        case SDL_JOYBUTTONDOWN:
-            GP2X_ButtonDown(event->jbutton.button);
+        case SDL_EVENT_MOUSE_MOTION:
+            if(GrabInput)
+            {
+                MouseOffsetX += event->motion.xrel;
+                MouseOffsetY += event->motion.yrel;
+            }
             break;
-
-        case SDL_JOYBUTTONUP:
-            GP2X_ButtonUp(event->jbutton.button);
-            break;
-#endif
     }
 }
 
@@ -373,35 +339,28 @@ IN_Startup(void)
 
     IN_ClearKeysDown();
 
-    if(param_joystickindex >= 0 && param_joystickindex < SDL_NumJoysticks())
+    int numJoysticks = 0;
+    SDL_JoystickID *joysticks = SDL_GetJoysticks(&numJoysticks);
+    if(joysticks && param_joystickindex >= 0 && param_joystickindex < numJoysticks)
     {
-        Joystick = SDL_JoystickOpen(param_joystickindex);
+        Joystick = SDL_OpenJoystick(joysticks[param_joystickindex]);
         if(Joystick)
         {
-            JoyNumButtons = SDL_JoystickNumButtons(Joystick);
+            JoyNumButtons = SDL_GetNumJoystickButtons(Joystick);
             if(JoyNumButtons > 32) JoyNumButtons = 32;      // only up to 32 buttons are supported
-            JoyNumHats = SDL_JoystickNumHats(Joystick);
+            JoyNumHats = SDL_GetNumJoystickHats(Joystick);
             if(param_joystickhat < -1 || param_joystickhat >= JoyNumHats)
                 Quit("The joystickhat param must be between 0 and %i!", JoyNumHats - 1);
         }
     }
+    SDL_free(joysticks);
 
-    SDL_EventState(SDL_MOUSEMOTION, SDL_IGNORE);
-
-    if(fullscreen)
-    {
-        GrabInput = true;
-        SDL_WM_GrabInput(SDL_GRAB_ON);
-    }
+    // In fullscreen the mouse is captured right away. In a window,
+    // press F12 or Scroll Lock to capture/release it.
+    IN_SetGrab(fullscreen != 0);
 
     // I didn't find a way to ask libSDL whether a mouse is present, yet...
-#if defined(GP2X)
-    MousePresent = false;
-#elif defined(_arch_dreamcast)
-    MousePresent = DC_MousePresent();
-#else
     MousePresent = true;
-#endif
 
     IN_Started = true;
 }
@@ -418,7 +377,7 @@ IN_Shutdown(void)
 		return;
 
     if(Joystick)
-        SDL_JoystickClose(Joystick);
+        SDL_CloseJoystick(Joystick);
 
 	IN_Started = false;
 }
@@ -657,7 +616,23 @@ bool IN_IsInputGrabbed()
     return GrabInput;
 }
 
+///////////////////////////////////////////////////////////////////////////
+//
+//	IN_GetMouseOffset() - Returns how far the mouse moved since the last
+//		call to IN_CenterMouse() (works like the distance of the mouse
+//		cursor from the center of the screen in the original code)
+//
+///////////////////////////////////////////////////////////////////////////
+void IN_GetMouseOffset(int *dx, int *dy)
+{
+    IN_ProcessEvents();
+    *dx = (int) MouseOffsetX;
+    *dy = (int) MouseOffsetY;
+}
+
 void IN_CenterMouse()
 {
-    SDL_WarpMouse(screen->w / 2, screen->h / 2);
+    // Keep the fractions, so slow movements are not lost
+    MouseOffsetX -= (int) MouseOffsetX;
+    MouseOffsetY -= (int) MouseOffsetY;
 }

@@ -12,9 +12,9 @@ INSTALL_MAN     ?= $(INSTALL) -m 444
 INSTALL_DATA    ?= $(INSTALL) -m 444
 
 
-SDL_CONFIG  ?= sdl-config
-CFLAGS_SDL  ?= $(shell $(SDL_CONFIG) --cflags)
-LDFLAGS_SDL ?= $(shell $(SDL_CONFIG) --libs)
+PKG_CONFIG  ?= pkg-config
+CFLAGS_SDL  ?= $(shell $(PKG_CONFIG) --cflags sdl3)
+LDFLAGS_SDL ?= $(shell $(PKG_CONFIG) --libs sdl3)
 
 
 CFLAGS += $(CFLAGS_SDL)
@@ -36,7 +36,6 @@ CCFLAGS += -Wsequence-point
 CXXFLAGS += $(CFLAGS)
 
 LDFLAGS += $(LDFLAGS_SDL)
-LDFLAGS += -lSDL_mixer
 
 SRCS :=
 SRCS += fmopl.cpp
@@ -54,6 +53,7 @@ SRCS += wl_agent.cpp
 SRCS += wl_atmos.cpp
 SRCS += wl_cloudsky.cpp
 SRCS += wl_debug.cpp
+SRCS += wl_dir3dspr.cpp
 SRCS += wl_draw.cpp
 SRCS += wl_floorceiling.cpp
 SRCS += wl_game.cpp
@@ -62,6 +62,7 @@ SRCS += wl_main.cpp
 SRCS += wl_menu.cpp
 SRCS += wl_parallax.cpp
 SRCS += wl_play.cpp
+SRCS += wl_shade.cpp
 SRCS += wl_state.cpp
 SRCS += wl_text.cpp
 

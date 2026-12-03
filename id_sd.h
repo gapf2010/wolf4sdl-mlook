@@ -107,6 +107,8 @@ typedef struct
     fixed globalsoundx, globalsoundy;
 } globalsoundpos;
 
+#define SD_NUMCHANNELS 8
+
 extern globalsoundpos channelSoundPos[];
 
 // Global variables

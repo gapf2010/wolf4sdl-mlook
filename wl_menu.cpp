@@ -346,52 +346,6 @@ static byte *ExtScanNames[] =   // Names corresponding to ExtScanCodes
         "Down","Left","Right",""
                                         };*/
 
-#else
-static const char* const ScanNames[SDLK_LAST] =
-    {
-        "?","?","?","?","?","?","?","?",                                //   0
-        "BkSp","Tab","?","?","?","Return","?","?",                      //   8
-        "?","?","?","Pause","?","?","?","?",                            //  16
-        "?","?","?","Esc","?","?","?","?",                              //  24
-        "Space","!","\"","#","$","?","&","'",                           //  32
-        "(",")","*","+",",","-",".","/",                                //  40
-        "0","1","2","3","4","5","6","7",                                //  48
-        "8","9",":",";","<","=",">","?",                                //  56
-        "@","A","B","C","D","E","F","G",                                //  64
-        "H","I","J","K","L","M","N","O",                                //  72
-        "P","Q","R","S","T","U","V","W",                                //  80
-        "X","Y","Z","[","\\","]","^","_",                               //  88
-        "`","a","b","c","d","e","f","h",                                //  96
-        "h","i","j","k","l","m","n","o",                                // 104
-        "p","q","r","s","t","u","v","w",                                // 112
-        "x","y","z","{","|","}","~","?",                                // 120
-        "?","?","?","?","?","?","?","?",                                // 128
-        "?","?","?","?","?","?","?","?",                                // 136
-        "?","?","?","?","?","?","?","?",                                // 144
-        "?","?","?","?","?","?","?","?",                                // 152
-        "?","?","?","?","?","?","?","?",                                // 160
-        "?","?","?","?","?","?","?","?",                                // 168
-        "?","?","?","?","?","?","?","?",                                // 176
-        "?","?","?","?","?","?","?","?",                                // 184
-        "?","?","?","?","?","?","?","?",                                // 192
-        "?","?","?","?","?","?","?","?",                                // 200
-        "?","?","?","?","?","?","?","?",                                // 208
-        "?","?","?","?","?","?","?","?",                                // 216
-        "?","?","?","?","?","?","?","?",                                // 224
-        "?","?","?","?","?","?","?","?",                                // 232
-        "?","?","?","?","?","?","?","?",                                // 240
-        "?","?","?","?","?","?","?","?",                                // 248
-        "?","?","?","?","?","?","?","?",                                // 256
-        "?","?","?","?","?","?","?","Enter",                            // 264
-        "?","Up","Down","Right","Left","Ins","Home","End",              // 272
-        "PgUp","PgDn","F1","F2","F3","F4","F5","F6",                    // 280
-        "F7","F8","F9","F10","F11","F12","?","?",                       // 288
-        "?","?","?","?","NumLk","CapsLk","ScrlLk","RShft",              // 296
-        "Shift","RCtrl","Ctrl","RAlt","Alt","?","?","?",                // 304
-        "?","?","?","?","PrtSc","?","?","?",                            // 312
-        "?","?"                                                         // 320
-    };
-
 #endif
 
 ////////////////////////////////////////////////////////////////////
@@ -1516,9 +1470,6 @@ CP_LoadGame (int quick)
         if (SaveGamesAvail[which])
         {
             name[7] = which + '0';
-#ifdef _arch_dreamcast
-            DC_LoadFromVMU(name);
-#endif
             file = fopen (name, "rb");
             fseek (file, 32, SEEK_SET);
             loadedgame = true;
@@ -1555,9 +1506,6 @@ CP_LoadGame (int quick)
             ShootSnd ();
             name[7] = which + '0';
 
-#ifdef _arch_dreamcast
-            DC_LoadFromVMU(name);
-#endif
             file = fopen (name, "rb");
             fseek (file, 32, SEEK_SET);
 
@@ -1707,9 +1655,6 @@ CP_SaveGame (int quick)
             SaveTheGame (file, 0, 0);
             fclose (file);
 
-#ifdef _arch_dreamcast
-            DC_SaveToVMU (name, 2);
-#endif
 
             return 1;
         }
@@ -1777,9 +1722,6 @@ CP_SaveGame (int quick)
 
                 fclose (file);
 
-#ifdef _arch_dreamcast
-                DC_SaveToVMU (name, 2);
-#endif
 
                 ShootSnd ();
                 exit = 1;
@@ -3175,43 +3117,6 @@ void SetupSaveGames()
 {
     char name[13];
 
-#ifdef _arch_dreamcast
-    file_t dir;
-    dirent_t *dirent;
-    int x;
-
-    dir = fs_open("/vmu/a1", O_RDONLY | O_DIR);
-    x = 0;
-
-    strcpy(name, SaveName);
-    while((dirent = fs_readdir(dir)) && x < 10)
-    {
-        for(int i=0; i<10; i++)
-        {
-            name[7] = '0' + i;
-            if(!strcmp(name, dirent->name))
-            {
-                if(DC_LoadFromVMU(name) != -1)
-                {
-                    const int handle = open(name, O_RDONLY);
-                    if (handle >= 0)
-                    {
-                        char temp[32];
-
-                        SaveGamesAvail[i] = 1;
-                        read(handle, temp, 32);
-                        close(handle);
-                        strcpy(&SaveGameNames[i][0], temp);
-                        x++;
-                    }
-                    fs_unlink(name);
-                }
-            }
-        }
-    }
-
-    fs_close(dir);
-#else
     strcpy(name, SaveName);
     for(int i=0; i<10; i++)
     {
@@ -3227,7 +3132,6 @@ void SetupSaveGames()
             strcpy(&SaveGameNames[i][0], temp);
         }
     }
-#endif
 }
 
 ////////////////////////////////////////////////////////////////////
@@ -3649,30 +3553,26 @@ ReadAnyControl (ControlInfo * ci)
     if (mouseenabled && IN_IsInputGrabbed())
     {
         int mousex, mousey, buttons;
-        buttons = SDL_GetMouseState(&mousex, &mousey);
-        int middlePressed = buttons & SDL_BUTTON(SDL_BUTTON_MIDDLE);
-        int rightPressed = buttons & SDL_BUTTON(SDL_BUTTON_RIGHT);
-        buttons &= ~(SDL_BUTTON(SDL_BUTTON_MIDDLE) | SDL_BUTTON(SDL_BUTTON_RIGHT));
-        if(middlePressed) buttons |= 1 << 2;
-        if(rightPressed) buttons |= 1 << 1;
+        IN_GetMouseOffset(&mousex, &mousey);
+        buttons = IN_MouseButtons();
 
-        if(mousey - CENTERY < -SENSITIVE)
+        if(mousey < -SENSITIVE)
         {
             ci->dir = dir_North;
             mouseactive = 1;
         }
-        else if(mousey - CENTERY > SENSITIVE)
+        else if(mousey > SENSITIVE)
         {
             ci->dir = dir_South;
             mouseactive = 1;
         }
 
-        if(mousex - CENTERX < -SENSITIVE)
+        if(mousex < -SENSITIVE)
         {
             ci->dir = dir_West;
             mouseactive = 1;
         }
-        else if(mousex - CENTERX > SENSITIVE)
+        else if(mousex > SENSITIVE)
         {
             ci->dir = dir_East;
             mouseactive = 1;
@@ -3934,14 +3834,56 @@ FreeMusic (void)
 const char *
 IN_GetScanName (ScanCode scan)
 {
-/*    const char **p;
-    ScanCode *s;
+    switch(scan)
+    {
+        case SDL_SCANCODE_BACKSPACE:    return "BkSp";
+        case SDL_SCANCODE_TAB:          return "Tab";
+        case SDL_SCANCODE_RETURN:       return "Return";
+        case SDL_SCANCODE_KP_ENTER:     return "Enter";
+        case SDL_SCANCODE_PAUSE:        return "Pause";
+        case SDL_SCANCODE_ESCAPE:       return "Esc";
+        case SDL_SCANCODE_SPACE:        return "Space";
+        case SDL_SCANCODE_UP:           return "Up";
+        case SDL_SCANCODE_DOWN:         return "Down";
+        case SDL_SCANCODE_LEFT:         return "Left";
+        case SDL_SCANCODE_RIGHT:        return "Right";
+        case SDL_SCANCODE_INSERT:       return "Ins";
+        case SDL_SCANCODE_DELETE:       return "Del";
+        case SDL_SCANCODE_HOME:         return "Home";
+        case SDL_SCANCODE_END:          return "End";
+        case SDL_SCANCODE_PAGEUP:       return "PgUp";
+        case SDL_SCANCODE_PAGEDOWN:     return "PgDn";
+        case SDL_SCANCODE_NUMLOCKCLEAR: return "NumLk";
+        case SDL_SCANCODE_CAPSLOCK:     return "CapsLk";
+        case SDL_SCANCODE_SCROLLLOCK:   return "ScrlLk";
+        case SDL_SCANCODE_LSHIFT:       return "Shift";
+        case SDL_SCANCODE_RSHIFT:       return "RShft";
+        case SDL_SCANCODE_LCTRL:        return "Ctrl";
+        case SDL_SCANCODE_RCTRL:        return "RCtrl";
+        case SDL_SCANCODE_LALT:         return "Alt";
+        case SDL_SCANCODE_RALT:         return "RAlt";
+        case SDL_SCANCODE_PRINTSCREEN:  return "PrtSc";
+        default: break;
+    }
 
-    for (s = ExtScanCodes, p = ExtScanNames; *s; p++, s++)
-        if (*s == scan)
-            return (*p);*/
+    if(scan >= SDL_SCANCODE_F1 && scan <= SDL_SCANCODE_F12)
+    {
+        static const char *fkeys[] = { "F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12" };
+        return fkeys[scan - SDL_SCANCODE_F1];
+    }
 
-    return (ScanNames[scan]);
+    // Single character keys: show the character of the current keyboard layout
+    static char names[SDL_SCANCODE_COUNT][2];
+    if(scan <= 0 || scan >= SDL_SCANCODE_COUNT)
+        return "?";
+    SDL_Keycode key = SDL_GetKeyFromScancode((SDL_Scancode) scan, SDL_KMOD_NONE, false);
+    if(key > ' ' && key < 127)
+    {
+        names[scan][0] = (char) toupper((int) key);
+        names[scan][1] = 0;
+        return names[scan];
+    }
+    return "?";
 }
 
 

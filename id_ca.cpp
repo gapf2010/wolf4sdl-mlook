@@ -17,7 +17,7 @@ loaded into the data segment
 #include <sys/types.h>
 #if defined _WIN32
 	#include <io.h>
-#elif !defined _arch_dreamcast
+#else
 	#include <sys/uio.h>
 	#include <unistd.h>
 #endif
@@ -154,7 +154,7 @@ void CAL_GetGrChunkLength (int chunk)
 
 boolean CA_WriteFile (const char *filename, void *ptr, int32_t length)
 {
-    const int handle = open(filename, O_CREAT | O_WRONLY | O_BINARY);
+    const int handle = open(filename, O_CREAT | O_WRONLY | O_BINARY, 0644);
     if (handle == -1)
         return false;
 
@@ -660,7 +660,7 @@ void CA_Startup (void)
 {
 #ifdef PROFILE
     unlink ("PROFILE.TXT");
-    profilehandle = open("PROFILE.TXT", O_CREAT | O_WRONLY | O_TEXT);
+    profilehandle = open("PROFILE.TXT", O_CREAT | O_WRONLY | O_TEXT, 0644);
 #endif
 
     CAL_SetupMapFile ();

@@ -11,11 +11,12 @@ void Quit (const char *error,...);
 
 //===========================================================================
 
-extern SDL_Surface *screen, *screenBuffer, *curSurface, *frontBuffer;
-extern SDL_Rect presentRect;
+extern SDL_Window *window;
+extern SDL_Renderer *renderer;
+extern SDL_Surface *screenBuffer, *curSurface, *frontBuffer;
 
 extern  boolean  fullscreen;
-extern  unsigned screenWidth, screenHeight, screenBits, screenPitch, bufferPitch, curPitch;
+extern  unsigned screenWidth, screenHeight, bufferPitch, curPitch;
 extern  unsigned scaleFactor;
 
 extern	boolean  screenfaded;
@@ -37,6 +38,8 @@ void VL_Shutdown (void);
 
 void VL_UpdateScreen (void);
 void VL_PresentFrontBuffer (void);
+void VL_ToggleFullscreen (void);
+SDL_Surface *VL_CreateSurface8 (int width, int height);
 
 void VL_ConvertPalette(byte *srcpal, SDL_Color *destpal, int numColors);
 void VL_FillPalette (int red, int green, int blue);
@@ -65,7 +68,7 @@ void inline VL_Bar      (int x, int y, int width, int height, int color)
 }
 void inline VL_ClearScreen(int color)
 {
-    SDL_FillRect(curSurface, NULL, color);
+    SDL_FillSurfaceRect(curSurface, NULL, color);
 }
 
 void VL_MungePic                (byte *source, unsigned width, unsigned height);

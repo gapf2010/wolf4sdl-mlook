@@ -40,8 +40,6 @@
 #endif
 
 #define SENSITIVE       60
-#define CENTERX         (screen->w / 2)
-#define CENTERY         (screen->h / 2)
 
 #define MENU_X  76
 #define MENU_Y  55

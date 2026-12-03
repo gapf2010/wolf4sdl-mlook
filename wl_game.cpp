@@ -2,7 +2,6 @@
 
 #include <math.h>
 #include "wl_def.h"
-#include <SDL_mixer.h>
 #pragma hdrstop
 
 #ifdef MYPROFILE
@@ -195,7 +194,7 @@ void UpdateSoundLoc(void)
         SD_SetPosition(leftchannel,rightchannel);
     }*/
 
-    for(int i = 0; i < MIX_CHANNELS; i++)
+    for(int i = 0; i < SD_NUMCHANNELS; i++)
     {
         if(channelSoundPos[i].valid)
         {

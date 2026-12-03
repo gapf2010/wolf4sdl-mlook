@@ -6,10 +6,13 @@
     #include <unistd.h>
 #endif
 
+// SDL_main.h provides the platform specific entry point (e.g. WinMain)
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
+
 #include "wl_def.h"
 #pragma hdrstop
 #include "wl_atmos.h"
-#include <SDL_syswm.h>
 
 
 /*
@@ -84,19 +87,9 @@ int     param_difficulty = 1;           // default is "normal"
 int     param_tedlevel = -1;            // default is not to start a level
 int     param_joystickindex = 0;
 
-#if defined(_arch_dreamcast)
-int     param_joystickhat = 0;
-int     param_samplerate = 11025;       // higher samplerates result in "out of memory"
-int     param_audiobuffer = 4096 / (44100 / param_samplerate);
-#elif defined(GP2X)
-int     param_joystickhat = -1;
-int     param_samplerate = 11025;       // higher samplerates result in "out of memory"
-int     param_audiobuffer = 128;
-#else
 int     param_joystickhat = -1;
 int     param_samplerate = 44100;
 int     param_audiobuffer = 2048 / (44100 / param_samplerate);
-#endif
 
 int     param_mission = 1;
 boolean param_goodtimes = false;
@@ -125,9 +118,6 @@ void ReadConfig(void)
     SMMode  sm;
     SDSMode sds;
 
-#ifdef _arch_dreamcast
-    DC_LoadFromVMU(configname);
-#endif
 
     const int file = open(configname, O_RDONLY | O_BINARY);
     if (file != -1)
@@ -135,13 +125,21 @@ void ReadConfig(void)
         //
         // valid config file
         //
+        // 0xfefa: config from the SDL 1.2 version. It stored keys as SDL 1.2
+        // key symbols, so the key bindings are reset to the defaults.
+        int defaultdirscan[4];
+        int defaultbuttonscan[NUMBUTTONS];
+        memcpy(defaultdirscan, dirscan, sizeof(dirscan));
+        memcpy(defaultbuttonscan, buttonscan, sizeof(buttonscan));
+
         word tmp;
         read(file,&tmp,sizeof(tmp));
-        if(tmp!=0xfefa)
+        if(tmp!=0xfefb && tmp!=0xfefa)
         {
             close(file);
             goto noconfig;
         }
+        const boolean oldkeys = (tmp == 0xfefa);
         read(file,Scores,sizeof(HighScore) * MaxScores);
 
         read(file,&sd,sizeof(sd));
@@ -159,6 +157,16 @@ void ReadConfig(void)
 
         read(file,dirscan,sizeof(dirscan));
         read(file,buttonscan,sizeof(buttonscan));
+        if(oldkeys)
+        {
+            memcpy(dirscan, defaultdirscan, sizeof(dirscan));
+            memcpy(buttonscan, defaultbuttonscan, sizeof(buttonscan));
+        }
+        for(int i = 0; i < 4; i++)
+            if(dirscan[i] < 0 || dirscan[i] >= SDL_SCANCODE_COUNT) dirscan[i] = defaultdirscan[i];
+        for(int i = 0; i < NUMBUTTONS; i++)
+            if(buttonscan[i] != bt_nobutton && (buttonscan[i] < 0 || buttonscan[i] >= SDL_SCANCODE_COUNT))
+                buttonscan[i] = defaultbuttonscan[i];
         read(file,buttonmouse,sizeof(buttonmouse));
         read(file,buttonjoy,sizeof(buttonjoy));
 
@@ -258,14 +266,11 @@ noconfig:
 
 void WriteConfig(void)
 {
-#ifdef _arch_dreamcast
-    fs_unlink(configname);
-#endif
 
     const int file = open(configname, O_CREAT | O_WRONLY | O_BINARY, 0644);
     if (file != -1)
     {
-        word tmp=0xfefa;
+        word tmp=0xfefb;
         write(file,&tmp,sizeof(tmp));
         write(file,Scores,sizeof(HighScore) * MaxScores);
 
@@ -296,9 +301,6 @@ void WriteConfig(void)
 
         close(file);
     }
-#ifdef _arch_dreamcast
-    DC_SaveToVMU(configname, 1);
-#endif
 }
 
 
@@ -684,9 +686,6 @@ void ShutdownId (void)
     IN_Shutdown ();
     VW_Shutdown ();
     CA_Shutdown ();
-#if defined(GP2X)
-    GP2X_Shutdown();
-#endif
 }
 
 
@@ -1212,17 +1211,20 @@ static void InitGame()
 #endif
 
     // initialize SDL
-#if defined _WIN32
-    putenv("SDL_VIDEODRIVER=directx");
+#ifdef SPEAR
+    SDL_SetAppMetadata("Spear of Destiny", NULL, NULL);
+#else
+    SDL_SetAppMetadata("Wolfenstein 3D", NULL, NULL);
 #endif
-    if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK) < 0)
+    if(!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_JOYSTICK))
     {
         printf("Unable to init SDL: %s\n", SDL_GetError());
         exit(1);
     }
     atexit(SDL_Quit);
 
-    int numJoysticks = SDL_NumJoysticks();
+    int numJoysticks = 0;
+    SDL_free(SDL_GetJoysticks(&numJoysticks));
     if(param_joystickindex && (param_joystickindex < -1 || param_joystickindex >= numJoysticks))
     {
         if(!numJoysticks)
@@ -1234,21 +1236,6 @@ static void InitGame()
 
     SignonScreen ();
 
-#if defined _WIN32
-    if(!fullscreen)
-    {
-        struct SDL_SysWMinfo wmInfo;
-        SDL_VERSION(&wmInfo.version);
-
-        if(SDL_GetWMInfo(&wmInfo) != -1)
-        {
-            HWND hwndSDL = wmInfo.window;
-            DWORD style = GetWindowLong(hwndSDL, GWL_STYLE) & ~WS_SYSMENU;
-            SetWindowLong(hwndSDL, GWL_STYLE, style);
-            SetWindowPos(hwndSDL, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-        }
-    }
-#endif
 
     VH_Startup ();
     IN_Startup ();
@@ -1443,6 +1430,10 @@ void Quit (const char *errorStr, ...)
             SetTextCursor(0,0);
 #endif
             puts(error);
+#ifdef _WIN32
+            // there is no console on Windows
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Wolf4SDL", error, NULL);
+#endif
 #ifdef NOTYET
             SetTextCursor(0,2);
 #endif
@@ -1478,6 +1469,9 @@ void Quit (const char *errorStr, ...)
         SetTextCursor(9,3);
 #endif
         puts(error);
+#ifdef _WIN32
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Wolf4SDL", error, NULL);
+#endif
 #ifdef NOTYET
         SetTextCursor(0,7);
 #endif
@@ -1738,31 +1732,6 @@ void CheckParameters(int argc, char *argv[])
                     printf("Screen height must be at least 200!\n"), hasError = true;
             }
         }
-        else IFARG("--bits")
-        {
-            if(++i >= argc)
-            {
-                printf("The bits option is missing the color depth argument!\n");
-                hasError = true;
-            }
-            else
-            {
-                screenBits = atoi(argv[i]);
-                switch(screenBits)
-                {
-                    case 8:
-                    case 16:
-                    case 24:
-                    case 32:
-                        break;
-
-                    default:
-                        printf("Screen color depth must be 8, 16, 24, or 32!\n");
-                        hasError = true;
-                        break;
-                }
-            }
-        }
         else IFARG("--joystick")
         {
             if(++i >= argc)
@@ -1839,7 +1808,6 @@ void CheckParameters(int argc, char *argv[])
             "                        (must be multiple of 320x200 or 320x240)\n"
             " --resf <w> <h>         Sets any screen resolution >= 320x200\n"
             "                        (which may result in graphic errors)\n"
-            " --bits <b>             Sets the screen color depth\n"
             "                        (use this when you have palette/fading problems\n"
             "                        allowed: 8, 16, 24, 32, default: \"best\" depth)\n"
             " --joystick <index>     Use the index-th joystick if available\n"
@@ -1847,11 +1815,7 @@ void CheckParameters(int argc, char *argv[])
             " --joystickhat <index>  Enables movement with the given coolie hat\n"
             " --samplerate <rate>    Sets the sound sample rate (given in Hz, default: %i)\n"
             " --audiobuffer <size>   Sets the size of the audio buffer (-> sound latency)\n"
-#ifdef _arch_dreamcast
-            "                        (given in bytes, default: 4096 / (44100 / samplerate))\n"
-#else
-            "                        (given in bytes, default: 2048 / (44100 / samplerate))\n"
-#endif
+            "                        (given in sample frames, default: 2048 / (44100 / samplerate))\n"
             " --ignorenumchunks      Ignores the number of chunks in VGAHEAD.*\n"
             "                        (may be useful for some broken mods)\n"
 #if defined(SPEAR) && !defined(SPEARDEMO)
@@ -1864,11 +1828,7 @@ void CheckParameters(int argc, char *argv[])
     }
 
     if(sampleRateGiven && !audioBufferGiven)
-#ifdef _arch_dreamcast
-        param_audiobuffer = 4096 / (44100 / param_samplerate);
-#else
         param_audiobuffer = 2048 / (44100 / param_samplerate);
-#endif
 }
 
 /*
@@ -1881,14 +1841,7 @@ void CheckParameters(int argc, char *argv[])
 
 int main (int argc, char *argv[])
 {
-#if defined(_arch_dreamcast)
-    DC_Main();
-    DC_CheckParameters();
-#elif defined(GP2X)
-    GP2X_Init();
-#else
     CheckParameters(argc, argv);
-#endif
 
     CheckForEpisodes();
 

@@ -28,7 +28,6 @@
 //
 
 #include "wl_def.h"
-#include <SDL_mixer.h>
 #include "fmopl.h"
 
 #pragma hdrstop
@@ -37,35 +36,105 @@
 
 typedef struct
 {
-	char RIFF[4];
-	longword filelenminus8;
-	char WAVE[4];
-	char fmt_[4];
-	longword formatlen;
-	word val0x0001;
-	word channels;
-	longword samplerate;
-	longword bytespersec;
-	word bytespersample;
-	word bitspersample;
-} headchunk;
-
-typedef struct
-{
-	char chunkid[4];
-	longword chunklength;
-} wavechunk;
-
-typedef struct
-{
     uint32_t startpage;
     uint32_t length;
 } digiinfo;
 
-static Mix_Chunk *SoundChunks[ STARTMUSIC - STARTDIGISOUNDS];
-static byte      *SoundBuffers[STARTMUSIC - STARTDIGISOUNDS];
+//
+// Digitized sounds are played by a small software mixer on top of the
+// OPL (AdLib) emulator output. Channels 0 and 1 are reserved for sounds
+// mapped to them explicitly (player and boss weapons), the other channels
+// are shared by all other sounds.
+//
 
-globalsoundpos channelSoundPos[MIX_CHANNELS];
+#define SD_RESERVEDCHANNELS 2
+
+typedef struct
+{
+    const Sint16 *data;         // mono samples at param_samplerate
+    int           length;
+    int           pos;
+    int           leftvol, rightvol;    // 0..255
+    longword      starttime;    // to find the oldest playing channel
+    boolean       playing;
+} mixchannel;
+
+static SDL_AudioStream *audioStream;
+static mixchannel       mixChannels[SD_NUMCHANNELS];
+static longword         mixPlayCounter;
+
+static Sint16 *SoundSamples[STARTMUSIC - STARTDIGISOUNDS];
+static int     SoundLengths[STARTMUSIC - STARTDIGISOUNDS];
+
+globalsoundpos channelSoundPos[SD_NUMCHANNELS];
+
+void SD_ChannelFinished(int channel);
+static void SDL_IMFMusicPlayer(void *udata, Uint8 *stream, int len);
+
+static void SD_LockAudio(void)
+{
+    if(audioStream) SDL_LockAudioStream(audioStream);
+}
+
+static void SD_UnlockAudio(void)
+{
+    if(audioStream) SDL_UnlockAudioStream(audioStream);
+}
+
+// Called with the audio stream locked
+static void SD_HaltChannel(int channel)
+{
+    if(mixChannels[channel].playing)
+    {
+        mixChannels[channel].playing = false;
+        SD_ChannelFinished(channel);
+    }
+}
+
+// Mixes the music/AdLib output and all playing digitized sounds
+static void SD_MixAudio(Sint16 *stream, int frames)
+{
+    SDL_IMFMusicPlayer(NULL, (Uint8 *) stream, frames * 4);
+
+    for(int ch = 0; ch < SD_NUMCHANNELS; ch++)
+    {
+        mixchannel *c = &mixChannels[ch];
+        if(!c->playing)
+            continue;
+
+        int n = c->length - c->pos;
+        if(n > frames) n = frames;
+        const Sint16 *src = c->data + c->pos;
+        Sint16 *dest = stream;
+        for(int i = 0; i < n; i++, dest += 2)
+        {
+            int sample = src[i];
+            int left = dest[0] + sample * c->leftvol / 255;
+            int right = dest[1] + sample * c->rightvol / 255;
+            dest[0] = (Sint16) (left < -32768 ? -32768 : (left > 32767 ? 32767 : left));
+            dest[1] = (Sint16) (right < -32768 ? -32768 : (right > 32767 ? 32767 : right));
+        }
+        c->pos += n;
+        if(c->pos >= c->length)
+            SD_HaltChannel(ch);
+    }
+}
+
+static void SDLCALL SD_AudioCallback(void *userdata, SDL_AudioStream *stream, int additional_amount, int total_amount)
+{
+    static Sint16 buffer[1024 * 2];
+
+    while(additional_amount > 0)
+    {
+        int frames = additional_amount / 4;
+        if(frames > 1024) frames = 1024;
+        if(frames <= 0) break;
+
+        SD_MixAudio(buffer, frames);
+        SDL_PutAudioStreamData(stream, buffer, frames * 4);
+        additional_amount -= frames * 4;
+    }
+}
 
 //      Global variables
         boolean         AdLibPresent,
@@ -486,7 +555,10 @@ SD_StopDigitized(void)
             break;
         case sds_SoundBlaster:
 //            SDL_SBStopSampleInIRQ();
-            Mix_HaltChannel(-1);
+            SD_LockAudio();
+            for(int i = 0; i < SD_NUMCHANNELS; i++)
+                SD_HaltChannel(i);
+            SD_UnlockAudio();
             break;
     }
 }
@@ -495,10 +567,20 @@ int SD_GetChannelForDigi(int which)
 {
     if(DigiChannel[which] != -1) return DigiChannel[which];
 
-    int channel = Mix_GroupAvailable(1);
-    if(channel == -1) channel = Mix_GroupOldest(1);
-    if(channel == -1)           // All sounds stopped in the meantime?
-        return Mix_GroupAvailable(1);
+    // Use a free shared channel, or else the one playing the oldest sound
+    int channel = -1;
+    SD_LockAudio();
+    for(int i = SD_RESERVEDCHANNELS; i < SD_NUMCHANNELS; i++)
+    {
+        if(!mixChannels[i].playing)
+        {
+            channel = i;
+            break;
+        }
+        if(channel == -1 || mixChannels[i].starttime < mixChannels[channel].starttime)
+            channel = i;
+    }
+    SD_UnlockAudio();
     return channel;
 }
 
@@ -512,8 +594,10 @@ void SD_SetPosition(int channel, int leftpos, int rightpos)
     {
         case sds_SoundBlaster:
 //            SDL_PositionSBP(leftpos,rightpos);
-            Mix_SetPanning(channel, ((15 - leftpos) << 4) + 15,
-                ((15 - rightpos) << 4) + 15);
+            SD_LockAudio();
+            mixChannels[channel].leftvol = ((15 - leftpos) << 4) + 15;
+            mixChannels[channel].rightvol = ((15 - rightpos) << 4) + 15;
+            SD_UnlockAudio();
             break;
     }
 }
@@ -540,6 +624,9 @@ void SD_PrepareSound(int which)
     if(DigiList == NULL)
         Quit("SD_PrepareSound(%i): DigiList not initialized!\n", which);
 
+    if(SoundSamples[which])     // already prepared (and maybe playing)
+        return;
+
     int page = DigiList[which].startpage;
     int size = DigiList[which].length;
 
@@ -550,33 +637,17 @@ void SD_PrepareSound(int which)
     int destsamples = (int) ((float) size * (float) param_samplerate
         / (float) ORIGSAMPLERATE);
 
-    byte *wavebuffer = (byte *) malloc(sizeof(headchunk) + sizeof(wavechunk)
-        + destsamples * 2);     // dest are 16-bit samples
-    if(wavebuffer == NULL)
-        Quit("Unable to allocate wave buffer for sound %i!\n", which);
+    Sint16 *newsamples = (Sint16 *) malloc(destsamples * sizeof(Sint16));
+    if(newsamples == NULL)
+        Quit("Unable to allocate sample buffer for sound %i!\n", which);
 
-    headchunk head = {{'R','I','F','F'}, 0, {'W','A','V','E'},
-        {'f','m','t',' '}, 0x10, 0x0001, 1, (longword)param_samplerate, (longword)param_samplerate*2, 2, 16};
-    wavechunk dhead = {{'d', 'a', 't', 'a'}, (longword)destsamples*2};
-    head.filelenminus8 = sizeof(head) + destsamples*2;  // (sizeof(dhead)-8 = 0)
-    memcpy(wavebuffer, &head, sizeof(head));
-    memcpy(wavebuffer+sizeof(head), &dhead, sizeof(dhead));
-
-    // alignment is correct, as wavebuffer comes from malloc
-    // and sizeof(headchunk) % 4 == 0 and sizeof(wavechunk) % 4 == 0
-    Sint16 *newsamples = (Sint16 *)(void *) (wavebuffer + sizeof(headchunk)
-        + sizeof(wavechunk));
-    float cursample = 0.F;
-    float samplestep = (float) ORIGSAMPLERATE / (float) param_samplerate;
-    for(int i=0; i<destsamples; i++, cursample+=samplestep)
+    for(int i=0; i<destsamples; i++)
     {
         newsamples[i] = GetSample((float)size * (float)i / (float)destsamples,
             origsamples, size);
     }
-    SoundBuffers[which] = wavebuffer;
-
-    SoundChunks[which] = Mix_LoadWAV_RW(SDL_RWFromMem(wavebuffer,
-        sizeof(headchunk) + sizeof(wavechunk) + destsamples * 2), 1);
+    SoundSamples[which] = newsamples;
+    SoundLengths[which] = destsamples;
 }
 
 int SD_PlayDigitized(word which,int leftpos,int rightpos)
@@ -592,18 +663,24 @@ int SD_PlayDigitized(word which,int leftpos,int rightpos)
 
     DigiPlaying = true;
 
-    Mix_Chunk *sample = SoundChunks[which];
-    if(sample == NULL)
+    if(SoundSamples[which] == NULL)
     {
-        printf("SoundChunks[%i] is NULL!\n", which);
+        printf("SoundSamples[%i] is NULL!\n", which);
         return 0;
     }
 
-    if(Mix_PlayChannel(channel, sample, 0) == -1)
-    {
-        printf("Unable to play sound: %s\n", Mix_GetError());
+    if(!audioStream)
         return 0;
-    }
+
+    SD_LockAudio();
+    SD_HaltChannel(channel);
+    mixchannel *c = &mixChannels[channel];
+    c->data = SoundSamples[which];
+    c->length = SoundLengths[which];
+    c->pos = 0;
+    c->starttime = ++mixPlayCounter;
+    c->playing = true;
+    SD_UnlockAudio();
 
     return channel;
 }
@@ -959,7 +1036,7 @@ longword curAlLengthLeft = 0;
 int soundTimeCounter = 5;
 int samplesPerMusicTick;
 
-void SDL_IMFMusicPlayer(void *udata, Uint8 *stream, int len)
+static void SDL_IMFMusicPlayer(void *udata, Uint8 *stream, int len)
 {
     int stereolen = len>>1;
     int sampleslen = stereolen>>1;
@@ -1048,14 +1125,11 @@ SD_Startup(void)
     if (SD_Started)
         return;
 
-    if(Mix_OpenAudio(param_samplerate, AUDIO_S16, 2, param_audiobuffer))
+    for(i = 0; i < SD_NUMCHANNELS; i++)
     {
-        printf("Unable to open audio: %s\n", Mix_GetError());
-        return;
+        mixChannels[i].playing = false;
+        mixChannels[i].leftvol = mixChannels[i].rightvol = 255;
     }
-
-    Mix_ReserveChannels(2);  // reserve player and boss weapon channels
-    Mix_GroupChannels(2, MIX_CHANNELS-1, 1); // group remaining channels
 
     // Init music
 
@@ -1072,8 +1146,24 @@ SD_Startup(void)
     YM3812Write(0,1,0x20); // Set WSE=1
 //    YM3812Write(0,8,0); // Set CSM=0 & SEL=0		 // already set in for statement
 
-    Mix_HookMusic(SDL_IMFMusicPlayer, 0);
-    Mix_ChannelFinished(SD_ChannelFinished);
+    // The game produces 16-bit stereo at param_samplerate, SDL converts it
+    // to what the audio device needs.
+    char frames[16];
+    SDL_snprintf(frames, sizeof(frames), "%i", param_audiobuffer);
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, frames);
+
+    SDL_AudioSpec spec;
+    spec.format = SDL_AUDIO_S16;
+    spec.channels = 2;
+    spec.freq = param_samplerate;
+    audioStream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, SD_AudioCallback, NULL);
+    if(!audioStream)
+    {
+        printf("Unable to open audio: %s\n", SDL_GetError());
+        return;
+    }
+    SDL_ResumeAudioStreamDevice(audioStream);
+
     AdLibPresent = true;
     SoundBlasterPresent = true;
 
@@ -1102,10 +1192,13 @@ SD_Shutdown(void)
     SD_MusicOff();
     SD_StopSound();
 
+    SDL_DestroyAudioStream(audioStream);
+    audioStream = NULL;
+
     for(int i = 0; i < STARTMUSIC - STARTDIGISOUNDS; i++)
     {
-        if(SoundChunks[i]) Mix_FreeChunk(SoundChunks[i]);
-        if(SoundBuffers[i]) free(SoundBuffers[i]);
+        free(SoundSamples[i]);
+        SoundSamples[i] = NULL;
     }
 
     free(DigiList);
