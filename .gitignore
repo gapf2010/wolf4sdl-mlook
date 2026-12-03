@@ -1,3 +1,6 @@
-*.d
+# Build output
+/build*/
 *.o
-wolf3d
+*.d
+/wolf3d
+/wolf3d.exe
