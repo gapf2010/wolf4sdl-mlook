@@ -11,6 +11,8 @@ Unreleased
 - Ported from SDL 1.2 + SDL_mixer to SDL3. The window can be resized and
   Alt+Enter toggles fullscreen. See BUILDING.md for building instructions.
 - Removed the Dreamcast and GP2X ports.
+- Portable savegame format (works with 32 and 64-bit builds of any
+  compiler); tools/convert-savegame.py converts old savegames.
 
 Version 0.1
 

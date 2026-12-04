@@ -366,158 +366,421 @@ int32_t DoChecksum(byte *source,unsigned size,int32_t checksum)
 extern statetype s_grdstand;
 extern statetype s_player;
 
-boolean SaveTheGame(FILE *file,int x,int y)
+/*
+=============================================================================
+
+                        PORTABLE SAVEGAME FORMAT
+
+Older versions wrote some structures straight from memory, including
+pointers and the position of the animation states in memory. Such saves can
+only be loaded by the exact same build (same compiler, 32 or 64-bit).
+
+The portable format stores every field with a fixed size (little endian) and
+animation states by name, so savegames work with any build:
+
+    32 bytes  description (written by the menu)
+    4 bytes   "W4SP"
+    2 bytes   format version (1)
+    4 bytes   size of the body
+    body
+    4 bytes   checksum of the body (DoChecksum)
+
+LoadTheGame still loads the old format. tools/convert-savegame.py converts
+old savegames into this format.
+
+=============================================================================
+*/
+
+#define SAVEGAME_MAGIC      "W4SP"
+#define SAVEGAME_VERSION    1
+
+// Structures written as a block must not change their size
+static_assert(sizeof(gametype) == 71, "gametype must not change its size");
+static_assert(sizeof(LRstruct) == 16, "LRstruct must not change its size");
+static_assert(sizeof(doorobj_t) == 10, "doorobj_t must not change its size");
+
+typedef struct
 {
-//    struct diskfree_t dfree;
-//    int32_t avail,size,checksum;
-    int checksum;
-    objtype *ob;
-    objtype nullobj;
-    statobj_t nullstat;
+    byte    *data;
+    unsigned size, capacity, pos;
+    boolean  error;
+} savebuf_t;
 
-/*    if (_dos_getdiskfree(0,&dfree))
-        Quit("Error in _dos_getdiskfree call");
-
-    avail = (int32_t)dfree.avail_clusters *
-                  dfree.bytes_per_sector *
-                  dfree.sectors_per_cluster;
-
-    size = 0;
-    for (ob = player; ob ; ob=ob->next)
-        size += sizeof(*ob);
-    size += sizeof(nullobj);
-
-    size += sizeof(gamestate) +
-            sizeof(LRstruct)*LRpack +
-            sizeof(tilemap) +
-            sizeof(actorat) +
-            sizeof(laststatobj) +
-            sizeof(statobjlist) +
-            sizeof(doorposition) +
-            sizeof(pwallstate) +
-            sizeof(pwalltile) +
-            sizeof(pwallx) +
-            sizeof(pwally) +
-            sizeof(pwalldir) +
-            sizeof(pwallpos);
-
-    if (avail < size)
+static void SB_Put (savebuf_t *b, const void *src, unsigned len)
+{
+    if(b->size + len > b->capacity)
     {
-        Message(STR_NOSPACE1"\n"STR_NOSPACE2);
-        return false;
-    }*/
-
-    checksum = 0;
-
-    DiskFlopAnim(x,y);
-    fwrite(&gamestate,sizeof(gamestate),1,file);
-    checksum = DoChecksum((byte *)&gamestate,sizeof(gamestate),checksum);
-
-    DiskFlopAnim(x,y);
-    fwrite(&LevelRatios[0],sizeof(LRstruct)*LRpack,1,file);
-    checksum = DoChecksum((byte *)&LevelRatios[0],sizeof(LRstruct)*LRpack,checksum);
-
-    DiskFlopAnim(x,y);
-    fwrite(tilemap,sizeof(tilemap),1,file);
-    checksum = DoChecksum((byte *)tilemap,sizeof(tilemap),checksum);
-    DiskFlopAnim(x,y);
-
-    int i;
-    for(i=0;i<MAPSIZE;i++)
-    {
-        for(int j=0;j<MAPSIZE;j++)
-        {
-            word actnum;
-            objtype *objptr=actorat[i][j];
-            if(ISPOINTER(objptr))
-                actnum=0x8000 | (word)(objptr-objlist);
-            else
-                actnum=(word)(uintptr_t)objptr;
-            fwrite(&actnum,sizeof(actnum),1,file);
-            checksum = DoChecksum((byte *)&actnum,sizeof(actnum),checksum);
-        }
+        unsigned newcap = b->capacity ? b->capacity * 2 : 65536;
+        while(newcap < b->size + len) newcap *= 2;
+        b->data = (byte *) realloc(b->data, newcap);
+        CHECKMALLOCRESULT(b->data);
+        b->capacity = newcap;
     }
-
-    fwrite (areaconnect,sizeof(areaconnect),1,file);
-    fwrite (areabyplayer,sizeof(areabyplayer),1,file);
-
-    // player object needs special treatment as it's in WL_AGENT.CPP and not in
-    // WL_ACT2.CPP which could cause problems for the relative addressing
-
-    ob = player;
-    DiskFlopAnim(x,y);
-    memcpy(&nullobj,ob,sizeof(nullobj));
-    nullobj.state=(statetype *) ((uintptr_t)nullobj.state-(uintptr_t)&s_player);
-    fwrite(&nullobj,sizeof(nullobj),1,file);
-    ob = ob->next;
-
-    DiskFlopAnim(x,y);
-    for (; ob ; ob=ob->next)
-    {
-        memcpy(&nullobj,ob,sizeof(nullobj));
-        nullobj.state=(statetype *) ((uintptr_t)nullobj.state-(uintptr_t)&s_grdstand);
-        fwrite(&nullobj,sizeof(nullobj),1,file);
-    }
-    nullobj.active = ac_badobject;          // end of file marker
-    DiskFlopAnim(x,y);
-    fwrite(&nullobj,sizeof(nullobj),1,file);
-
-    DiskFlopAnim(x,y);
-    word laststatobjnum=(word) (laststatobj-statobjlist);
-    fwrite(&laststatobjnum,sizeof(laststatobjnum),1,file);
-    checksum = DoChecksum((byte *)&laststatobjnum,sizeof(laststatobjnum),checksum);
-
-    DiskFlopAnim(x,y);
-    for(i=0;i<MAXSTATS;i++)
-    {
-        memcpy(&nullstat,statobjlist+i,sizeof(nullstat));
-        nullstat.visspot=(byte *) ((uintptr_t) nullstat.visspot-(uintptr_t)spotvis);
-        fwrite(&nullstat,sizeof(nullstat),1,file);
-        checksum = DoChecksum((byte *)&nullstat,sizeof(nullstat),checksum);
-    }
-
-    DiskFlopAnim(x,y);
-    fwrite (doorposition,sizeof(doorposition),1,file);
-    checksum = DoChecksum((byte *)doorposition,sizeof(doorposition),checksum);
-    DiskFlopAnim(x,y);
-    fwrite (doorobjlist,sizeof(doorobjlist),1,file);
-    checksum = DoChecksum((byte *)doorobjlist,sizeof(doorobjlist),checksum);
-
-    DiskFlopAnim(x,y);
-    fwrite (&pwallstate,sizeof(pwallstate),1,file);
-    checksum = DoChecksum((byte *)&pwallstate,sizeof(pwallstate),checksum);
-    fwrite (&pwalltile,sizeof(pwalltile),1,file);
-    checksum = DoChecksum((byte *)&pwalltile,sizeof(pwalltile),checksum);
-    fwrite (&pwallx,sizeof(pwallx),1,file);
-    checksum = DoChecksum((byte *)&pwallx,sizeof(pwallx),checksum);
-    fwrite (&pwally,sizeof(pwally),1,file);
-    checksum = DoChecksum((byte *)&pwally,sizeof(pwally),checksum);
-    fwrite (&pwalldir,sizeof(pwalldir),1,file);
-    checksum = DoChecksum((byte *)&pwalldir,sizeof(pwalldir),checksum);
-    fwrite (&pwallpos,sizeof(pwallpos),1,file);
-    checksum = DoChecksum((byte *)&pwallpos,sizeof(pwallpos),checksum);
-
-    //
-    // WRITE OUT CHECKSUM
-    //
-    fwrite (&checksum,sizeof(checksum),1,file);
-
-    fwrite (&lastgamemusicoffset,sizeof(lastgamemusicoffset),1,file);
-
-    return(true);
+    memcpy(b->data + b->size, src, len);
+    b->size += len;
 }
 
-//===========================================================================
+static void SB_PutInt (savebuf_t *b, int32_t value, int bytes)
+{
+    byte buf[4];
+    for(int i = 0; i < bytes; i++)
+        buf[i] = (byte) ((uint32_t) value >> (8 * i));
+    SB_Put(b, buf, bytes);
+}
+
+static void SB_Get (savebuf_t *b, void *dest, unsigned len)
+{
+    if(b->error || b->pos + len > b->size)
+    {
+        b->error = true;
+        memset(dest, 0, len);
+        return;
+    }
+    memcpy(dest, b->data + b->pos, len);
+    b->pos += len;
+}
+
+static uint32_t SB_GetUInt (savebuf_t *b, int bytes)
+{
+    byte buf[4] = { 0, 0, 0, 0 };
+    SB_Get(b, buf, bytes);
+    uint32_t value = 0;
+    for(int i = 0; i < bytes; i++)
+        value |= (uint32_t) buf[i] << (8 * i);
+    return value;
+}
+
+static int32_t SB_GetInt (savebuf_t *b, int bytes)
+{
+    uint32_t value = SB_GetUInt(b, bytes);
+    if(bytes < 4 && (value & (1u << (bytes * 8 - 1))))
+        value |= ~0u << (bytes * 8);        // sign extension
+    return (int32_t) value;
+}
+
+static void SaveActor (savebuf_t *b, objtype *ob)
+{
+    SB_PutInt(b, ob->active, 4);
+    SB_PutInt(b, ob->ticcount, 2);
+    SB_PutInt(b, ob->obclass, 4);
+
+    const char *statename = "";
+    if(ob->state)
+    {
+        statename = GetStateName(ob->state);
+        if(!statename)
+            Quit("SaveTheGame: unknown actor state (wl_statelist.h is not up to date)");
+    }
+    byte len = (byte) strlen(statename);
+    SB_Put(b, &len, 1);
+    SB_Put(b, statename, len);
+
+    SB_PutInt(b, ob->flags, 4);
+    SB_PutInt(b, ob->distance, 4);
+    SB_PutInt(b, ob->dir, 4);
+    SB_PutInt(b, ob->x, 4);
+    SB_PutInt(b, ob->y, 4);
+    SB_PutInt(b, ob->tilex, 2);
+    SB_PutInt(b, ob->tiley, 2);
+    SB_PutInt(b, ob->areanumber, 1);
+    SB_PutInt(b, ob->viewx, 2);
+    SB_PutInt(b, ob->viewheight, 2);
+    SB_PutInt(b, ob->transx, 4);
+    SB_PutInt(b, ob->transy, 4);
+    SB_PutInt(b, ob->angle, 2);
+    SB_PutInt(b, ob->hitpoints, 2);
+    SB_PutInt(b, ob->speed, 4);
+    SB_PutInt(b, ob->temp1, 2);
+    SB_PutInt(b, ob->temp2, 2);
+    SB_PutInt(b, ob->hidden, 2);
+}
+
+// Reads an actor. Without dest it only checks the data.
+static void LoadActor (savebuf_t *b, objtype *dest)
+{
+    objtype ob;
+    memset(&ob, 0, sizeof(ob));
+
+    ob.active = (activetype) SB_GetInt(b, 4);
+    ob.ticcount = (short) SB_GetInt(b, 2);
+    ob.obclass = (classtype) SB_GetInt(b, 4);
+
+    char statename[256];
+    byte len = (byte) SB_GetUInt(b, 1);
+    SB_Get(b, statename, len);
+    statename[len] = 0;
+    ob.state = NULL;
+    if(len)
+    {
+        ob.state = FindState(statename);
+        if(!ob.state)
+            b->error = true;
+    }
+
+    ob.flags = SB_GetUInt(b, 4);
+    ob.distance = SB_GetInt(b, 4);
+    ob.dir = (dirtype) SB_GetInt(b, 4);
+    ob.x = SB_GetInt(b, 4);
+    ob.y = SB_GetInt(b, 4);
+    ob.tilex = (word) SB_GetUInt(b, 2);
+    ob.tiley = (word) SB_GetUInt(b, 2);
+    ob.areanumber = (byte) SB_GetUInt(b, 1);
+    ob.viewx = (short) SB_GetInt(b, 2);
+    ob.viewheight = (word) SB_GetUInt(b, 2);
+    ob.transx = SB_GetInt(b, 4);
+    ob.transy = SB_GetInt(b, 4);
+    ob.angle = (short) SB_GetInt(b, 2);
+    ob.hitpoints = (short) SB_GetInt(b, 2);
+    ob.speed = SB_GetInt(b, 4);
+    ob.temp1 = (short) SB_GetInt(b, 2);
+    ob.temp2 = (short) SB_GetInt(b, 2);
+    ob.hidden = (short) SB_GetInt(b, 2);
+
+    if(dest)
+    {
+        // keep the links of the actor list
+        ob.next = dest->next;
+        ob.prev = dest->prev;
+        *dest = ob;
+    }
+}
+
+static void SaveStatic (savebuf_t *b, statobj_t *stat)
+{
+    byte *spotstart = &spotvis[0][0];
+    int32_t visspot = -1;
+    if(stat->visspot >= spotstart && stat->visspot < spotstart + MAPSIZE * MAPSIZE)
+        visspot = (int32_t) (stat->visspot - spotstart);
+
+    SB_PutInt(b, stat->tilex, 1);
+    SB_PutInt(b, stat->tiley, 1);
+    SB_PutInt(b, stat->shapenum, 2);
+    SB_PutInt(b, visspot, 4);
+    SB_PutInt(b, stat->flags, 4);
+    SB_PutInt(b, stat->itemnumber, 1);
+}
+
+static void LoadStatic (savebuf_t *b, statobj_t *dest)
+{
+    statobj_t stat;
+    stat.tilex = (byte) SB_GetUInt(b, 1);
+    stat.tiley = (byte) SB_GetUInt(b, 1);
+    stat.shapenum = (short) SB_GetInt(b, 2);
+    int32_t visspot = SB_GetInt(b, 4);
+    stat.visspot = (visspot >= 0 && visspot < MAPSIZE * MAPSIZE) ? &spotvis[0][0] + visspot : NULL;
+    stat.flags = SB_GetUInt(b, 4);
+    stat.itemnumber = (byte) SB_GetUInt(b, 1);
+    if(dest)
+        *dest = stat;
+}
 
 /*
 ==================
 =
-= LoadTheGame
+= SaveTheGame
 =
 ==================
 */
 
-boolean LoadTheGame(FILE *file,int x,int y)
+boolean SaveTheGame(FILE *file,int x,int y)
+{
+    savebuf_t body;
+    memset(&body, 0, sizeof(body));
+
+    DiskFlopAnim(x,y);
+    SB_Put(&body, &gamestate, sizeof(gamestate));
+    SB_Put(&body, &LevelRatios[0], sizeof(LRstruct) * LRpack);
+    SB_Put(&body, tilemap, sizeof(tilemap));
+
+    for(int i = 0; i < MAPSIZE; i++)
+    {
+        for(int j = 0; j < MAPSIZE; j++)
+        {
+            word actnum;
+            objtype *objptr = actorat[i][j];
+            if(ISPOINTER(objptr))
+                actnum = 0x8000 | (word) (objptr - objlist);
+            else
+                actnum = (word) (uintptr_t) objptr;
+            SB_PutInt(&body, actnum, 2);
+        }
+    }
+
+    SB_Put(&body, areaconnect, sizeof(areaconnect));
+    SB_Put(&body, areabyplayer, sizeof(areabyplayer));
+
+    DiskFlopAnim(x,y);
+    // the player is always the first actor
+    int numactors = 0;
+    for(objtype *ob = player; ob; ob = ob->next)
+        numactors++;
+    SB_PutInt(&body, numactors, 2);
+    for(objtype *ob = player; ob; ob = ob->next)
+        SaveActor(&body, ob);
+
+    SB_PutInt(&body, (int32_t) (laststatobj - statobjlist), 2);
+    for(int i = 0; i < MAXSTATS; i++)
+        SaveStatic(&body, &statobjlist[i]);
+
+    DiskFlopAnim(x,y);
+    for(int i = 0; i < MAXDOORS; i++)
+        SB_PutInt(&body, doorposition[i], 2);
+    SB_Put(&body, doorobjlist, sizeof(doorobjlist));
+
+    SB_PutInt(&body, pwallstate, 2);
+    SB_PutInt(&body, pwalltile, 1);
+    SB_PutInt(&body, pwallx, 2);
+    SB_PutInt(&body, pwally, 2);
+    SB_PutInt(&body, pwalldir, 1);
+    SB_PutInt(&body, pwallpos, 2);
+
+    SB_PutInt(&body, lastgamemusicoffset, 4);
+
+    savebuf_t header, trailer;
+    memset(&header, 0, sizeof(header));
+    memset(&trailer, 0, sizeof(trailer));
+    SB_Put(&header, SAVEGAME_MAGIC, 4);
+    SB_PutInt(&header, SAVEGAME_VERSION, 2);
+    SB_PutInt(&header, body.size, 4);
+    SB_PutInt(&trailer, DoChecksum(body.data, body.size, 0), 4);
+
+    boolean ok = fwrite(header.data, header.size, 1, file) == 1
+              && fwrite(body.data, body.size, 1, file) == 1
+              && fwrite(trailer.data, trailer.size, 1, file) == 1;
+
+    free(header.data);
+    free(body.data);
+    free(trailer.data);
+    return ok;
+}
+
+/*
+==================
+=
+= LoadPortableBody
+=
+= Reads the body of a portable savegame. With apply == false the data is
+= only checked, nothing in the game is changed.
+=
+==================
+*/
+
+static boolean LoadPortableBody(savebuf_t *b, boolean apply, int x, int y)
+{
+    b->pos = 0;
+    b->error = false;
+
+    gametype newgamestate;
+    SB_Get(b, &newgamestate, sizeof(newgamestate));
+    LRstruct newratios[LRpack];
+    SB_Get(b, newratios, sizeof(newratios));
+    if(b->error || newgamestate.mapon < 0 || newgamestate.mapon >= NUMMAPS
+            || newgamestate.difficulty < gd_baby || newgamestate.difficulty > gd_hard)
+        return false;
+
+    if(apply)
+    {
+        DiskFlopAnim(x,y);
+        gamestate = newgamestate;
+        memcpy(&LevelRatios[0], newratios, sizeof(newratios));
+        SetupGameLevel ();
+    }
+
+    static byte newtilemap[MAPSIZE][MAPSIZE];
+    SB_Get(b, newtilemap, sizeof(newtilemap));
+    if(apply)
+        memcpy(tilemap, newtilemap, sizeof(tilemap));
+
+    for(int i = 0; i < MAPSIZE; i++)
+    {
+        for(int j = 0; j < MAPSIZE; j++)
+        {
+            word actnum = (word) SB_GetUInt(b, 2);
+            if((actnum & 0x8000) && (actnum & 0x7fff) >= MAXACTORS)
+                b->error = true;
+            if(apply)
+            {
+                if(actnum & 0x8000)
+                    actorat[i][j] = objlist + (actnum & 0x7fff);
+                else
+                    actorat[i][j] = (objtype *) (uintptr_t) actnum;
+            }
+        }
+    }
+
+    static byte newareaconnect[NUMAREAS][NUMAREAS];
+    boolean newareabyplayer[NUMAREAS];
+    SB_Get(b, newareaconnect, sizeof(newareaconnect));
+    SB_Get(b, newareabyplayer, sizeof(newareabyplayer));
+    if(apply)
+    {
+        memcpy(areaconnect, newareaconnect, sizeof(areaconnect));
+        memcpy(areabyplayer, newareabyplayer, sizeof(areabyplayer));
+    }
+
+    int numactors = SB_GetUInt(b, 2);
+    if(numactors < 1 || numactors > MAXACTORS)
+        return false;
+    if(apply)
+    {
+        DiskFlopAnim(x,y);
+        InitActorList ();
+    }
+    for(int i = 0; i < numactors; i++)
+    {
+        if(apply)
+        {
+            if(i > 0)
+                GetNewActor ();
+            LoadActor(b, i == 0 ? player : newobj);
+        }
+        else
+            LoadActor(b, NULL);
+    }
+
+    int laststatobjnum = SB_GetUInt(b, 2);
+    if(laststatobjnum > MAXSTATS)
+        return false;
+    if(apply)
+        laststatobj = statobjlist + laststatobjnum;
+    for(int i = 0; i < MAXSTATS; i++)
+        LoadStatic(b, apply ? &statobjlist[i] : NULL);
+
+    word newdoorposition[MAXDOORS];
+    for(int i = 0; i < MAXDOORS; i++)
+        newdoorposition[i] = (word) SB_GetUInt(b, 2);
+    doorobj_t newdoorobjlist[MAXDOORS];
+    SB_Get(b, newdoorobjlist, sizeof(newdoorobjlist));
+
+    word newpwallstate = (word) SB_GetUInt(b, 2);
+    byte newpwalltile = (byte) SB_GetUInt(b, 1);
+    word newpwallx = (word) SB_GetUInt(b, 2);
+    word newpwally = (word) SB_GetUInt(b, 2);
+    byte newpwalldir = (byte) SB_GetUInt(b, 1);
+    word newpwallpos = (word) SB_GetUInt(b, 2);
+    int32_t newmusicoffset = SB_GetInt(b, 4);
+
+    if(b->error || b->pos != b->size)
+        return false;
+
+    if(apply)
+    {
+        DiskFlopAnim(x,y);
+        memcpy(doorposition, newdoorposition, sizeof(doorposition));
+        memcpy(doorobjlist, newdoorobjlist, sizeof(doorobjlist));
+        pwallstate = newpwallstate;
+        pwalltile = newpwalltile;
+        pwallx = newpwallx;
+        pwally = newpwally;
+        pwalldir = newpwalldir;
+        pwallpos = newpwallpos;
+        lastgamemusicoffset = newmusicoffset;
+        if(lastgamemusicoffset < 0) lastgamemusicoffset = 0;
+    }
+    return true;
+}
+
+static boolean LoadTheGameLegacy(FILE *file,int x,int y)
 {
     int32_t checksum,oldchecksum;
     objtype nullobj;
@@ -643,6 +906,112 @@ boolean LoadTheGame(FILE *file,int x,int y)
 
     fread (&lastgamemusicoffset,sizeof(lastgamemusicoffset),1,file);
     if(lastgamemusicoffset<0) lastgamemusicoffset=0;
+
+
+    if (oldchecksum != checksum)
+    {
+        Message(STR_SAVECHT1"\n"
+                STR_SAVECHT2"\n"
+                STR_SAVECHT3"\n"
+                STR_SAVECHT4);
+
+        IN_ClearKeysDown();
+        IN_Ack();
+
+        gamestate.oldscore = gamestate.score = 0;
+        gamestate.lives = 1;
+        gamestate.weapon =
+            gamestate.chosenweapon =
+            gamestate.bestweapon = wp_pistol;
+        gamestate.ammo = 8;
+    }
+
+    return true;
+}
+
+/*
+==================
+=
+= LoadTheGame
+=
+= Returns false (without changing the game) if the savegame can't be loaded
+=
+==================
+*/
+
+boolean LoadTheGame(FILE *file,int x,int y)
+{
+    long start = ftell(file);
+    char magic[4];
+    if(fread(magic, 4, 1, file) != 1 || memcmp(magic, SAVEGAME_MAGIC, 4))
+    {
+        // savegame of an older version
+        fseek(file, start, SEEK_SET);
+        return LoadTheGameLegacy(file, x, y);
+    }
+
+    savebuf_t b;
+    memset(&b, 0, sizeof(b));
+    byte header[6];
+    boolean ok = fread(header, 6, 1, file) == 1;
+    int version = header[0] | header[1] << 8;
+    unsigned size = header[2] | header[3] << 8 | header[4] << 16 | (unsigned) header[5] << 24;
+    ok = ok && version == SAVEGAME_VERSION && size < 0x100000;
+
+    int32_t oldchecksum = 0;
+    if(ok)
+    {
+        b.data = (byte *) malloc(size + 4);
+        CHECKMALLOCRESULT(b.data);
+        b.size = size;
+        byte check[4];
+        ok = fread(b.data, size, 1, file) == 1 && fread(check, 4, 1, file) == 1;
+        oldchecksum = (int32_t) (check[0] | check[1] << 8 | check[2] << 16 | (uint32_t) check[3] << 24);
+    }
+
+    // check everything first, so a bad savegame doesn't destroy the game
+    ok = ok && LoadPortableBody(&b, false, x, y);
+    if(!ok)
+    {
+        free(b.data);
+        Message("This saved game can't be\n"
+                "loaded (unknown format\n"
+                "or damaged file).");
+        IN_ClearKeysDown();
+        IN_Ack();
+        return false;
+    }
+
+    int32_t checksum = DoChecksum(b.data, b.size, 0);
+    LoadPortableBody(&b, true, x, y);
+    free(b.data);
+
+    if (gamestate.secretcount)      // assign valid floorcodes under moved pushwalls
+    {
+        word *map, *obj; word tile, sprite;
+        map = mapsegs[0]; obj = mapsegs[1];
+        for (y=0;y<mapheight;y++)
+            for (x=0;x<mapwidth;x++)
+            {
+                tile = *map++; sprite = *obj++;
+                if (sprite == PUSHABLETILE && !tilemap[x][y]
+                    && (tile < AREATILE || tile >= (AREATILE+NUMMAPS)))
+                {
+                    if (*map >= AREATILE)
+                        tile = *map;
+                    if (*(map-1-mapwidth) >= AREATILE)
+                        tile = *(map-1-mapwidth);
+                    if (*(map-1+mapwidth) >= AREATILE)
+                        tile = *(map-1+mapwidth);
+                    if ( *(map-2) >= AREATILE)
+                        tile = *(map-2);
+
+                    *(map-1) = tile; *(obj-1) = 0;
+                }
+            }
+    }
+
+    Thrust(0,0);    // set player->areanumber to the floortile you're standing on
 
 
     if (oldchecksum != checksum)

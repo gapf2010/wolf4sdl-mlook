@@ -64,6 +64,7 @@ SRCS += wl_parallax.cpp
 SRCS += wl_play.cpp
 SRCS += wl_shade.cpp
 SRCS += wl_state.cpp
+SRCS += wl_states.cpp
 SRCS += wl_text.cpp
 
 DEPS = $(filter %.d, $(SRCS:.c=.d) $(SRCS:.cpp=.d))

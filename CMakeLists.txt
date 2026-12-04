@@ -35,6 +35,7 @@ add_executable(${WOLF_BINARY} WIN32
     wl_play.cpp
     wl_shade.cpp
     wl_state.cpp
+    wl_states.cpp
     wl_text.cpp
 )
 

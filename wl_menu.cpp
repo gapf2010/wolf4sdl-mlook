@@ -1473,9 +1473,11 @@ CP_LoadGame (int quick)
             file = fopen (name, "rb");
             fseek (file, 32, SEEK_SET);
             loadedgame = true;
-            LoadTheGame (file, 0, 0);
+            boolean loaded = LoadTheGame (file, 0, 0);
             loadedgame = false;
             fclose (file);
+            if (!loaded)
+                return 0;
 
             DrawFace ();
             DrawHealth ();
@@ -1512,7 +1514,14 @@ CP_LoadGame (int quick)
             DrawLSAction (0);
             loadedgame = true;
 
-            LoadTheGame (file, LSA_X + 8, LSA_Y + 5);
+            if (!LoadTheGame (file, LSA_X + 8, LSA_Y + 5))
+            {
+                // the game was not changed, stay in the menu
+                fclose (file);
+                loadedgame = false;
+                DrawLoadSaveScreen (0);
+                continue;
+            }
             fclose (file);
 
             StartGame = 1;
