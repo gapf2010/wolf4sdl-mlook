@@ -1,8 +1,50 @@
 CONFIG ?= config.default
+ifneq ($(DEBUG),1)
 -include $(CONFIG)
+endif
 
 
-BINARY    ?= wolf3d
+# Game version to build. Without GAME, the version chosen in version.h is
+# built. Each game uses its own folder for object files (obj/<game>), so
+# switching between them needs no "make clean".
+#   make GAME=wl6   Wolfenstein 3D registered (.WL6)    -> wolf3d
+#   make GAME=wl1   Wolfenstein 3D shareware (.WL1)     -> wolf3d-shareware
+#   make GAME=sod   Spear of Destiny (.SOD, also the mission disks) -> spear
+#   make GAME=sdm   Spear of Destiny demo (.SDM)        -> spear-demo
+GAME ?=
+
+GAME_DEFINES_wl6 := -DCARMACIZED -DGOODTIMES
+GAME_DEFINES_wl1 := -DCARMACIZED -DUPLOAD
+GAME_DEFINES_sod := -DCARMACIZED -DGOODTIMES -DSPEAR
+GAME_DEFINES_sdm := -DCARMACIZED -DSPEAR -DSPEARDEMO
+
+GAME_BINARY_wl6 := wolf3d
+GAME_BINARY_wl1 := wolf3d-shareware
+GAME_BINARY_sod := spear
+GAME_BINARY_sdm := spear-demo
+
+ifneq ($(GAME),)
+ifeq ($(GAME_BINARY_$(GAME)),)
+$(error Unknown GAME "$(GAME)", use one of: wl6 wl1 sod sdm)
+endif
+CFLAGS += -DVERSIONALREADYCHOSEN $(GAME_DEFINES_$(GAME))
+GAMENAME := $(GAME)
+BASENAME := $(GAME_BINARY_$(GAME))
+else
+GAMENAME := default
+BASENAME := wolf3d
+endif
+
+# make DEBUG=1: debug build without optimization. It gets its own object
+# folder and the executable name ends with -debug (e.g. spear-debug).
+ifeq ($(DEBUG),1)
+CFLAGS += -O0 -g
+BINARY ?= $(BASENAME)-debug
+OBJDIR ?= obj/$(GAMENAME)-debug
+endif
+
+BINARY    ?= $(BASENAME)
+OBJDIR    ?= obj/$(GAMENAME)
 PREFIX    ?= /usr/local
 MANPREFIX ?= $(PREFIX)
 
@@ -26,12 +68,6 @@ CFLAGS += -Wreturn-type
 CFLAGS += -Wwrite-strings
 CFLAGS += -Wcast-align
 
-
-CCFLAGS += $(CFLAGS)
-CCFLAGS += -std=gnu99
-CCFLAGS += -Werror-implicit-function-declaration
-CCFLAGS += -Wimplicit-int
-CCFLAGS += -Wsequence-point
 
 CXXFLAGS += $(CFLAGS)
 
@@ -67,11 +103,10 @@ SRCS += wl_state.cpp
 SRCS += wl_states.cpp
 SRCS += wl_text.cpp
 
-DEPS = $(filter %.d, $(SRCS:.c=.d) $(SRCS:.cpp=.d))
-OBJS = $(filter %.o, $(SRCS:.c=.o) $(SRCS:.cpp=.o))
+DEPS = $(SRCS:%.cpp=$(OBJDIR)/%.d)
+OBJS = $(SRCS:%.cpp=$(OBJDIR)/%.o)
 
 .SUFFIXES:
-.SUFFIXES: .c .cpp .d .o
 
 Q ?= @
 
@@ -80,7 +115,7 @@ all: $(BINARY)
 ifndef NO_DEPS
 depend: $(DEPS)
 
-ifeq ($(findstring $(MAKECMDGOALS), clean depend Data),)
+ifeq ($(findstring $(MAKECMDGOALS), clean distclean depend Data),)
 -include $(DEPS)
 endif
 endif
@@ -89,25 +124,23 @@ $(BINARY): $(OBJS)
 	@echo '===> LD $@'
 	$(Q)$(CXX) $(CFLAGS) $(OBJS) $(LDFLAGS) -o $@
 
-.c.o:
-	@echo '===> CC $<'
-	$(Q)$(CC) $(CCFLAGS) -c $< -o $@
-
-.cpp.o:
+$(OBJDIR)/%.o: %.cpp
 	@echo '===> CXX $<'
+	@mkdir -p $(@D)
 	$(Q)$(CXX) $(CXXFLAGS) -c $< -o $@
 
-.c.d:
+$(OBJDIR)/%.d: %.cpp
 	@echo '===> DEP $<'
-	$(Q)$(CC) $(CCFLAGS) -MM $< | sed 's#^$(@F:%.d=%.o):#$@ $(@:%.d=%.o):#' > $@
+	@mkdir -p $(@D)
+	$(Q)$(CXX) $(CXXFLAGS) -MM -MT '$(@:%.d=%.o) $@' $< > $@
 
-.cpp.d:
-	@echo '===> DEP $<'
-	$(Q)$(CXX) $(CXXFLAGS) -MM $< | sed 's#^$(@F:%.d=%.o):#$@ $(@:%.d=%.o):#' > $@
-
-clean distclean:
+clean:
 	@echo '===> CLEAN'
-	$(Q)rm -fr $(DEPS) $(OBJS) $(BINARY)
+	$(Q)rm -fr $(OBJDIR) $(BINARY)
+
+distclean:
+	@echo '===> DISTCLEAN'
+	$(Q)rm -fr obj wolf3d wolf3d-shareware spear spear-demo *-debug
 
 install: $(BINARY)
 	@echo '===> INSTALL'

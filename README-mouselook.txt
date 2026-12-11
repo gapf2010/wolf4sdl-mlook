@@ -13,6 +13,8 @@ Unreleased
 - Removed the Dreamcast and GP2X ports.
 - Portable savegame format (works with 32 and 64-bit builds of any
   compiler); tools/convert-savegame.py converts old savegames.
+- Choose the game when building (make GAME=sod, cmake -DGAME=sod) and
+  build scripts build.sh / build.bat.
 
 Version 0.1
 

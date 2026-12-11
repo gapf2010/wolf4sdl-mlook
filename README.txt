@@ -182,10 +182,13 @@ Compiling from source code:
 
 Wolf4SDL-mlook needs SDL3 (https://www.libsdl.org) and can be built with
 CMake (Linux, Windows with Visual Studio or MinGW) or with the Makefile
-(Linux, BSD). See BUILDING.md for step by step instructions.
+(Linux, BSD). The scripts build.sh and build.bat build Wolfenstein 3D or
+Spear of Destiny with one command, e.g. "./build.sh sod". See BUILDING.md
+for step by step instructions.
 
-IMPORTANT: Do not forget to take care of version.h!
-   By default it compiles for "Wolfenstein 3D v1.4 full GT/ID/Activision"!
+IMPORTANT: Choose the game when building (GAME=wl6, wl1, sod or sdm, see
+   BUILDING.md) or in version.h. Without that it compiles for
+   "Wolfenstein 3D v1.4 full GT/ID/Activision"!
 
 
 TODOs:

@@ -2,9 +2,39 @@ cmake_minimum_required(VERSION 3.16)
 
 project(wolf4sdl-mlook LANGUAGES CXX)
 
-# Name of the executable. The game version (Wolf3D full/shareware, Spear of
-# Destiny, ...) is selected in version.h.
-set(WOLF_BINARY "wolf3d" CACHE STRING "Name of the executable")
+# Game version to build. Without GAME, the version chosen in version.h is built.
+#   -DGAME=wl6   Wolfenstein 3D registered (.WL6)    -> wolf3d
+#   -DGAME=wl1   Wolfenstein 3D shareware (.WL1)     -> wolf3d-shareware
+#   -DGAME=sod   Spear of Destiny (.SOD, also the mission disks) -> spear
+#   -DGAME=sdm   Spear of Destiny demo (.SDM)        -> spear-demo
+# Use a separate build folder for each game, e.g. build-sod.
+set(GAME "" CACHE STRING "Game version: wl6, wl1, sod or sdm (empty: as chosen in version.h)")
+set_property(CACHE GAME PROPERTY STRINGS "" wl6 wl1 sod sdm)
+
+if(GAME STREQUAL "wl6")
+    set(GAME_DEFINES CARMACIZED GOODTIMES)
+    set(GAME_BINARY wolf3d)
+elseif(GAME STREQUAL "wl1")
+    set(GAME_DEFINES CARMACIZED UPLOAD)
+    set(GAME_BINARY wolf3d-shareware)
+elseif(GAME STREQUAL "sod")
+    set(GAME_DEFINES CARMACIZED GOODTIMES SPEAR)
+    set(GAME_BINARY spear)
+elseif(GAME STREQUAL "sdm")
+    set(GAME_DEFINES CARMACIZED SPEAR SPEARDEMO)
+    set(GAME_BINARY spear-demo)
+elseif(GAME STREQUAL "")
+    set(GAME_DEFINES "")
+    set(GAME_BINARY wolf3d)
+else()
+    message(FATAL_ERROR "Unknown GAME \"${GAME}\", use one of: wl6 wl1 sod sdm")
+endif()
+
+# Name of the executable (default: depends on GAME)
+set(WOLF_BINARY "" CACHE STRING "Name of the executable (empty: depends on GAME)")
+if(WOLF_BINARY STREQUAL "")
+    set(WOLF_BINARY ${GAME_BINARY})
+endif()
 
 find_package(SDL3 3.2.0 REQUIRED CONFIG COMPONENTS SDL3)
 
@@ -40,6 +70,10 @@ add_executable(${WOLF_BINARY} WIN32
 )
 
 target_link_libraries(${WOLF_BINARY} PRIVATE SDL3::SDL3)
+
+if(GAME_DEFINES)
+    target_compile_definitions(${WOLF_BINARY} PRIVATE VERSIONALREADYCHOSEN ${GAME_DEFINES})
+endif()
 
 if(MSVC)
     target_compile_definitions(${WOLF_BINARY} PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)

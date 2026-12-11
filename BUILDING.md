@@ -4,10 +4,56 @@ Wolf4SDL-mlook needs [SDL3](https://www.libsdl.org) (3.2 or newer; 3.4 or
 newer gives the sharpest scaling) and a C++ compiler. SDL_mixer is **not**
 needed.
 
-Before building, choose the game version in `version.h`. By default it builds
-for *Wolfenstein 3D v1.4 full GT/ID/Activision* (`.WL6` files). For example,
-for the shareware v1.4 data (`.WL1` files) enable `CARMACIZED` and `UPLOAD`
-and disable `GOODTIMES`. The comment in `version.h` lists all combinations.
+## Quick start: the build scripts
+
+The easiest way is the build script. It asks which game to build (or takes
+it as argument) and puts the finished programs into the folder `bin`:
+
+```sh
+./build.sh              # Linux, BSD, MSYS2: asks which game to build
+./build.sh sod          # Spear of Destiny
+./build.sh wl6 sod      # Wolfenstein 3D and Spear of Destiny
+./build.sh all          # all four versions
+./build.sh --help       # all options (--make, --cmake, --debug, --clean)
+```
+
+On Windows with Visual Studio, use `build.bat` the same way from the
+*Developer Command Prompt for VS*, after telling it where SDL3 is (see
+[Option A](#option-a-visual-studio-2022-or-newer)):
+
+```bat
+set SDL3_DIR=C:\libs\SDL3-3.4.8
+build.bat sod
+```
+
+The tools and SDL3 have to be installed first, see below for your system.
+
+## Choosing the game
+
+| Game | Data files | `GAME` | Program |
+|---|---|---|---|
+| Wolfenstein 3D (registered) | `*.WL6` | `wl6` | `wolf3d` |
+| Wolfenstein 3D shareware | `*.WL1` | `wl1` | `wolf3d-shareware` |
+| Spear of Destiny, and its mission disks (start with `--mission 2` or `3`) | `*.SOD` | `sod` | `spear` |
+| Spear of Destiny demo | `*.SDM` | `sdm` | `spear-demo` |
+
+When building by hand, pass the game with `GAME`:
+
+```sh
+make GAME=sod                                   # -> ./spear
+cmake -S . -B build-sod -DGAME=sod -DCMAKE_BUILD_TYPE=Release
+cmake --build build-sod                         # -> build-sod/spear
+```
+
+With make, each game keeps its object files in its own folder
+(`obj/<game>`), so you can switch between games without `make clean`. With
+CMake, use one build folder per game. `make DEBUG=1` (or
+`-DCMAKE_BUILD_TYPE=Debug`) makes a debug build; with make it's named with
+`-debug` at the end, e.g. `spear-debug`.
+
+Without `GAME`, the version chosen in `version.h` is built (by default
+Wolfenstein 3D registered). `version.h` also lists the older versions (e.g.
+Apogee v1.1/v1.2 or shareware v1.0) that have no `GAME` name.
 
 After building, copy the game data files (`*.WL6`, `*.WL1`, `*.SOD`, ...) into
 the same folder as the executable and start it from there.
@@ -32,22 +78,24 @@ releases), build SDL3 from source, see [below](#building-sdl3-from-source).
 
 ### 2. Build
 
-With CMake:
+Use `./build.sh` (see [Quick start](#quick-start-the-build-scripts)), or by
+hand with CMake:
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -DGAME=wl6 -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
 The executable is `build/wolf3d`.
 
-Or with the Makefile (uses `pkg-config sdl3`):
+Or with the Makefile (uses `pkg-config sdl3`; on the BSDs use `gmake`):
 
 ```sh
-make -j
+make -j GAME=wl6
 ```
 
-The executable is `./wolf3d`. `make install` copies it to `/usr/local/bin`.
+The executable is `./wolf3d`. `make install GAME=wl6` copies it to
+`/usr/local/bin`.
 
 
 ## Windows
@@ -64,15 +112,24 @@ files into one folder.
 2. Download `SDL3-devel-<version>-VC.zip` from the
    [SDL releases page](https://github.com/libsdl-org/SDL/releases/latest)
    and extract it, for example to `C:\libs\SDL3-3.4.8`.
-3. Open *Developer PowerShell for VS 2022*, go to the source folder and run:
+3. Open the *Developer Command Prompt for VS 2022*, go to the source folder
+   and run:
 
    ```bat
-   cmake -S . -B build -DCMAKE_PREFIX_PATH=C:\libs\SDL3-3.4.8
+   set SDL3_DIR=C:\libs\SDL3-3.4.8
+   build.bat
+   ```
+
+   The programs and `SDL3.dll` end up in the folder `bin`. Or by hand:
+
+   ```bat
+   cmake -S . -B build -DGAME=wl6 -DCMAKE_PREFIX_PATH=C:\libs\SDL3-3.4.8
    cmake --build build --config Release
    ```
 
    For a 32-bit build add `-A Win32` to the first command.
-4. The game is in `build\Release\wolf3d.exe` (with `SDL3.dll` next to it).
+4. Built by hand, the game is in `build\Release\wolf3d.exe` (with `SDL3.dll`
+   next to it).
 
 You can also open the source folder directly in Visual Studio
 (*File > Open > Folder*); set `CMAKE_PREFIX_PATH` in the CMake settings.
@@ -86,15 +143,16 @@ You can also open the source folder directly in Visual Studio
    pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-sdl3
    ```
 
-3. Build:
+3. Build with `./build.sh` (the programs and `SDL3.dll` end up in `bin`), or
+   by hand:
 
    ```sh
-   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+   cmake -S . -B build -G Ninja -DGAME=wl6 -DCMAKE_BUILD_TYPE=Release
    cmake --build build
    ```
 
-4. The game is `build/wolf3d.exe` with `SDL3.dll` next to it. The C/C++
-   runtime is linked statically, so no other DLLs are needed.
+4. Built by hand, the game is `build/wolf3d.exe` with `SDL3.dll` next to it.
+   The C/C++ runtime is linked statically, so no other DLLs are needed.
 
 ### Option C: Cross-compiling from Linux
 
@@ -109,7 +167,7 @@ wget https://github.com/libsdl-org/SDL/releases/download/release-3.4.8/SDL3-deve
 tar xf SDL3-devel-3.4.8-mingw.tar.gz
 
 # 64-bit build (use i686 instead of x86_64 for 32-bit)
-cmake -S . -B build-win64 -DCMAKE_BUILD_TYPE=Release \
+cmake -S . -B build-win64 -DGAME=wl6 -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
     -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++ \
     -DCMAKE_PREFIX_PATH=$PWD/SDL3-3.4.8

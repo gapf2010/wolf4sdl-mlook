@@ -4,3 +4,10 @@
 *.d
 /wolf3d
 /wolf3d.exe
+/obj/
+/bin/
+/wolf3d-shareware
+/spear
+/spear-demo
+/*-debug
+*.exe
