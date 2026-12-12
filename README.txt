@@ -14,8 +14,8 @@ Unreleased
 - Removed the Dreamcast and GP2X ports and the old IDE project files,
   added a CMake build (see BUILDING.md)
 - New portable savegame format: savegames now work with every build (32 or
-  64-bit, Windows or Linux, any compiler). Old savegames can still be loaded
-  by the build that wrote them, or converted (see "Savegames" below)
+  64-bit, Windows or Linux, any compiler). Savegames of older versions must
+  be converted (see "Savegames" below)
 
 Version 0.1
 
@@ -136,11 +136,10 @@ Savegames:
 Savegames are stored in a portable format, which can be loaded by every
 build of Wolf4SDL-mlook (32 or 64-bit, Windows or Linux, any compiler).
 
-Older versions wrote savegames that only the exact same build can load
-(same compiler, same 32/64-bit). Such savegames are still loaded, and saving
-the game again writes the portable format. To use old savegames with a
-different build, convert them with tools/convert-savegame.py (needs
-Python 3). It needs the 32-bit Windows executable that wrote them:
+Savegames of older versions (including the SDL 1.2 version) use an old
+format that can't be loaded anymore. Convert them with
+tools/convert-savegame.py (needs Python 3). It needs the 32-bit Windows
+executable that wrote them:
 
     python3 tools/convert-savegame.py Wolf4SDL.exe SAVEGAM0.WL6 SAVEGAM1.WL6
 

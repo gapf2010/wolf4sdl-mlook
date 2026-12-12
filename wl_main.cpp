@@ -372,8 +372,8 @@ extern statetype s_player;
                         PORTABLE SAVEGAME FORMAT
 
 Older versions wrote some structures straight from memory, including
-pointers and the position of the animation states in memory. Such saves can
-only be loaded by the exact same build (same compiler, 32 or 64-bit).
+pointers and the position of the animation states in memory, so only the
+exact same build could load them. Those savegames are not loaded anymore.
 
 The portable format stores every field with a fixed size (little endian) and
 animation states by name, so savegames work with any build:
@@ -385,8 +385,7 @@ animation states by name, so savegames work with any build:
     body
     4 bytes   checksum of the body (DoChecksum)
 
-LoadTheGame still loads the old format. tools/convert-savegame.py converts
-old savegames into this format.
+tools/convert-savegame.py converts old savegames into this format.
 
 =============================================================================
 */
@@ -780,155 +779,6 @@ static boolean LoadPortableBody(savebuf_t *b, boolean apply, int x, int y)
     return true;
 }
 
-static boolean LoadTheGameLegacy(FILE *file,int x,int y)
-{
-    int32_t checksum,oldchecksum;
-    objtype nullobj;
-    statobj_t nullstat;
-
-    checksum = 0;
-
-    DiskFlopAnim(x,y);
-    fread (&gamestate,sizeof(gamestate),1,file);
-    checksum = DoChecksum((byte *)&gamestate,sizeof(gamestate),checksum);
-
-    DiskFlopAnim(x,y);
-    fread (&LevelRatios[0],sizeof(LRstruct)*LRpack,1,file);
-    checksum = DoChecksum((byte *)&LevelRatios[0],sizeof(LRstruct)*LRpack,checksum);
-
-    DiskFlopAnim(x,y);
-    SetupGameLevel ();
-
-    DiskFlopAnim(x,y);
-    fread (tilemap,sizeof(tilemap),1,file);
-    checksum = DoChecksum((byte *)tilemap,sizeof(tilemap),checksum);
-
-    DiskFlopAnim(x,y);
-
-    int actnum=0, i;
-    for(i=0;i<MAPSIZE;i++)
-    {
-        for(int j=0;j<MAPSIZE;j++)
-        {
-            fread (&actnum,sizeof(word),1,file);
-            checksum = DoChecksum((byte *) &actnum,sizeof(word),checksum);
-            if(actnum&0x8000)
-                actorat[i][j]=objlist+(actnum&0x7fff);
-            else
-                actorat[i][j]=(objtype *)(uintptr_t) actnum;
-        }
-    }
-
-    fread (areaconnect,sizeof(areaconnect),1,file);
-    fread (areabyplayer,sizeof(areabyplayer),1,file);
-
-    InitActorList ();
-    DiskFlopAnim(x,y);
-    fread (player,sizeof(*player),1,file);
-    player->state=(statetype *) ((uintptr_t)player->state+(uintptr_t)&s_player);
-
-    while (1)
-    {
-        DiskFlopAnim(x,y);
-        fread (&nullobj,sizeof(nullobj),1,file);
-        if (nullobj.active == ac_badobject)
-            break;
-        GetNewActor ();
-        nullobj.state=(statetype *) ((uintptr_t)nullobj.state+(uintptr_t)&s_grdstand);
-        // don't copy over the links
-        memcpy (newobj,&nullobj,sizeof(nullobj)-8);
-    }
-
-    DiskFlopAnim(x,y);
-    word laststatobjnum;
-    fread (&laststatobjnum,sizeof(laststatobjnum),1,file);
-    laststatobj=statobjlist+laststatobjnum;
-    checksum = DoChecksum((byte *)&laststatobjnum,sizeof(laststatobjnum),checksum);
-
-    DiskFlopAnim(x,y);
-    for(i=0;i<MAXSTATS;i++)
-    {
-        fread(&nullstat,sizeof(nullstat),1,file);
-        checksum = DoChecksum((byte *)&nullstat,sizeof(nullstat),checksum);
-        nullstat.visspot=(byte *) ((uintptr_t)nullstat.visspot+(uintptr_t)spotvis);
-        memcpy(statobjlist+i,&nullstat,sizeof(nullstat));
-    }
-
-    DiskFlopAnim(x,y);
-    fread (doorposition,sizeof(doorposition),1,file);
-    checksum = DoChecksum((byte *)doorposition,sizeof(doorposition),checksum);
-    DiskFlopAnim(x,y);
-    fread (doorobjlist,sizeof(doorobjlist),1,file);
-    checksum = DoChecksum((byte *)doorobjlist,sizeof(doorobjlist),checksum);
-
-    DiskFlopAnim(x,y);
-    fread (&pwallstate,sizeof(pwallstate),1,file);
-    checksum = DoChecksum((byte *)&pwallstate,sizeof(pwallstate),checksum);
-    fread (&pwalltile,sizeof(pwalltile),1,file);
-    checksum = DoChecksum((byte *)&pwalltile,sizeof(pwalltile),checksum);
-    fread (&pwallx,sizeof(pwallx),1,file);
-    checksum = DoChecksum((byte *)&pwallx,sizeof(pwallx),checksum);
-    fread (&pwally,sizeof(pwally),1,file);
-    checksum = DoChecksum((byte *)&pwally,sizeof(pwally),checksum);
-    fread (&pwalldir,sizeof(pwalldir),1,file);
-    checksum = DoChecksum((byte *)&pwalldir,sizeof(pwalldir),checksum);
-    fread (&pwallpos,sizeof(pwallpos),1,file);
-    checksum = DoChecksum((byte *)&pwallpos,sizeof(pwallpos),checksum);
-
-    if (gamestate.secretcount)      // assign valid floorcodes under moved pushwalls
-    {
-        word *map, *obj; word tile, sprite;
-        map = mapsegs[0]; obj = mapsegs[1];
-        for (y=0;y<mapheight;y++)
-            for (x=0;x<mapwidth;x++)
-            {
-                tile = *map++; sprite = *obj++;
-                if (sprite == PUSHABLETILE && !tilemap[x][y]
-                    && (tile < AREATILE || tile >= (AREATILE+NUMMAPS)))
-                {
-                    if (*map >= AREATILE)
-                        tile = *map;
-                    if (*(map-1-mapwidth) >= AREATILE)
-                        tile = *(map-1-mapwidth);
-                    if (*(map-1+mapwidth) >= AREATILE)
-                        tile = *(map-1+mapwidth);
-                    if ( *(map-2) >= AREATILE)
-                        tile = *(map-2);
-
-                    *(map-1) = tile; *(obj-1) = 0;
-                }
-            }
-    }
-
-    Thrust(0,0);    // set player->areanumber to the floortile you're standing on
-
-    fread (&oldchecksum,sizeof(oldchecksum),1,file);
-
-    fread (&lastgamemusicoffset,sizeof(lastgamemusicoffset),1,file);
-    if(lastgamemusicoffset<0) lastgamemusicoffset=0;
-
-
-    if (oldchecksum != checksum)
-    {
-        Message(STR_SAVECHT1"\n"
-                STR_SAVECHT2"\n"
-                STR_SAVECHT3"\n"
-                STR_SAVECHT4);
-
-        IN_ClearKeysDown();
-        IN_Ack();
-
-        gamestate.oldscore = gamestate.score = 0;
-        gamestate.lives = 1;
-        gamestate.weapon =
-            gamestate.chosenweapon =
-            gamestate.bestweapon = wp_pistol;
-        gamestate.ammo = 8;
-    }
-
-    return true;
-}
-
 /*
 ==================
 =
@@ -941,13 +791,16 @@ static boolean LoadTheGameLegacy(FILE *file,int x,int y)
 
 boolean LoadTheGame(FILE *file,int x,int y)
 {
-    long start = ftell(file);
     char magic[4];
     if(fread(magic, 4, 1, file) != 1 || memcmp(magic, SAVEGAME_MAGIC, 4))
     {
-        // savegame of an older version
-        fseek(file, start, SEEK_SET);
-        return LoadTheGameLegacy(file, x, y);
+        Message("This saved game is in\n"
+                "an old format. Convert\n"
+                "it with the tool\n"
+                "convert-savegame.py.");
+        IN_ClearKeysDown();
+        IN_Ack();
+        return false;
     }
 
     savebuf_t b;
