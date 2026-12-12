@@ -3,7 +3,7 @@ It's based on Wolf4SDL 1.6 (https://github.com/lazd/wolf4sdl)
 
 Changelog:
 
-Version 0.2
+Version 0.3.0
 
 - Ported from SDL 1.2 + SDL_mixer to SDL3 (no SDL_mixer needed anymore,
   digitized sounds are mixed by the game itself)

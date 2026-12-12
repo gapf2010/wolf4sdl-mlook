@@ -3,7 +3,7 @@
 
 // Name and version of this port, shown by --help
 #define PORT_NAME       "Wolf4SDL-mlook"
-#define PORT_VERSION    "0.2"
+#define PORT_VERSION    "0.3.0"
 
 #ifndef VERSIONALREADYCHOSEN              // used for batch compiling
 

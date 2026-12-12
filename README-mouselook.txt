@@ -3,7 +3,7 @@ It's based on Wolf4SDL 1.6 (https://github.com/lazd/wolf4sdl)
 
 Changelog:
 
-Version 0.2
+Version 0.3.0
 
 - The picture always keeps a 4:3 aspect ratio. In fullscreen the game uses
   the desktop resolution and adds black bars on widescreen displays;
