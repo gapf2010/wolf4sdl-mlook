@@ -1080,7 +1080,8 @@ static void SDL_IMFMusicPlayer(void *udata, Uint8 *stream, int len)
                 curAlLengthLeft--;
                 if(!curAlLengthLeft)
                 {
-                    curAlSound = alSound = 0;
+                    alSound = 0;
+                    curAlSound = 0;
                     SoundNumber = (soundnames) 0;
                     SoundPriority = 0;
                     alOut(alFreqH, 0);
