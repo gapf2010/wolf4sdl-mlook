@@ -3,7 +3,7 @@ It's based on Wolf4SDL 1.6 (https://github.com/lazd/wolf4sdl)
 
 Changelog:
 
-Unreleased
+Version 0.2
 
 - The picture always keeps a 4:3 aspect ratio. In fullscreen the game uses
   the desktop resolution and adds black bars on widescreen displays;
@@ -16,6 +16,8 @@ Unreleased
   tools/convert-savegame.py converts them.
 - Choose the game when building (make GAME=sod, cmake -DGAME=sod) and
   build scripts build.sh / build.bat.
+- --help shows the right program name and version (on Windows in a
+  message box).
 
 Version 0.1
 

@@ -3,7 +3,7 @@ It's based on Wolf4SDL 1.6 (https://github.com/lazd/wolf4sdl)
 
 Changelog:
 
-Unreleased
+Version 0.2
 
 - Ported from SDL 1.2 + SDL_mixer to SDL3 (no SDL_mixer needed anymore,
   digitized sounds are mixed by the game itself)
@@ -16,6 +16,10 @@ Unreleased
 - New portable savegame format: savegames now work with every build (32 or
   64-bit, Windows or Linux, any compiler). Savegames of older versions must
   be converted (see "Savegames" below)
+- Choose the game when building (make GAME=sod, cmake -DGAME=sod) and
+  build scripts build.sh / build.bat
+- --help shows the right program name and version (on Windows in a
+  message box)
 
 Version 0.1
 

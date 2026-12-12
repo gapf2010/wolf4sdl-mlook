@@ -1,6 +1,10 @@
 #ifndef _VERSION_H_
 #define _VERSION_H_
 
+// Name and version of this port, shown by --help
+#define PORT_NAME       "Wolf4SDL-mlook"
+#define PORT_VERSION    "0.2"
+
 #ifndef VERSIONALREADYCHOSEN              // used for batch compiling
 
 /* Defines used for different versions */

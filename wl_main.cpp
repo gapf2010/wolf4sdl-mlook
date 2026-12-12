@@ -1654,7 +1654,7 @@ void Quit (const char *errorStr, ...)
             puts(error);
 #ifdef _WIN32
             // there is no console on Windows
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Wolf4SDL", error, NULL);
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, PORT_NAME, error, NULL);
 #endif
 #ifdef NOTYET
             SetTextCursor(0,2);
@@ -1692,7 +1692,7 @@ void Quit (const char *errorStr, ...)
 #endif
         puts(error);
 #ifdef _WIN32
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Wolf4SDL", error, NULL);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, PORT_NAME, error, NULL);
 #endif
 #ifdef NOTYET
         SetTextCursor(0,7);
@@ -2011,12 +2011,31 @@ void CheckParameters(int argc, char *argv[])
     }
     if(hasError || showHelp)
     {
-        if(hasError) printf("\n");
-        printf(
-            "Wolf4SDL v1.6 ($Revision: 232 $)\n"
-            "Ported by Chaos-Software (http://www.chaos-software.de.vu)\n"
+#if defined(SPEARDEMO)
+        const char *gamename = "Spear of Destiny demo";
+#elif defined(SPEAR)
+        const char *gamename = "Spear of Destiny";
+#elif defined(UPLOAD)
+        const char *gamename = "Wolfenstein 3D shareware";
+#else
+        const char *gamename = "Wolfenstein 3D";
+#endif
+        // the name the program was started with, without path and .exe
+        const char *progname = argv[0];
+        for(const char *p = argv[0]; *p; p++)
+            if(*p == '/' || *p == '\\') progname = p + 1;
+        char prog[64];
+        snprintf(prog, sizeof(prog), "%s", *progname ? progname : "wolf3d");
+        size_t proglen = strlen(prog);
+        if(proglen > 4 && !SDL_strcasecmp(prog + proglen - 4, ".exe"))
+            prog[proglen - 4] = 0;
+
+        char help[4096];
+        snprintf(help, sizeof(help),
+            "%s %s (%s)\n"
+            "Based on Wolf4SDL 1.6 by Moritz \"Ripper\" Kroll (Chaos-Software)\n"
             "Original Wolfenstein 3D by id Software\n\n"
-            "Usage: Wolf4SDL [options]\n"
+            "Usage: %s [options]\n"
             "Options:\n"
             " --help                 This help page\n"
             " --tedlevel <level>     Starts the game in the given level\n"
@@ -2026,12 +2045,12 @@ void CheckParameters(int argc, char *argv[])
             " --hard                 Sets the difficulty to hard for tedlevel\n"
             " --nowait               Skips intro screens\n"
             " --windowed             Starts the game in a window\n"
-            " --res <width> <height> Sets the screen resolution\n"
-            "                        (must be multiple of 320x200 or 320x240)\n"
-            " --resf <w> <h>         Sets any screen resolution >= 320x200\n"
+            "                        (Alt+Enter switches between window and fullscreen)\n"
+            " --res <width> <height> Sets the resolution the game renders at\n"
+            "                        (must be multiple of 320x200 or 320x240,\n"
+            "                        the picture is always shown at 4:3)\n"
+            " --resf <w> <h>         Sets any game resolution >= 320x200\n"
             "                        (which may result in graphic errors)\n"
-            "                        (use this when you have palette/fading problems\n"
-            "                        allowed: 8, 16, 24, 32, default: \"best\" depth)\n"
             " --joystick <index>     Use the index-th joystick if available\n"
             "                        (-1 to disable joystick, default: 0)\n"
             " --joystickhat <index>  Enables movement with the given coolie hat\n"
@@ -2044,9 +2063,17 @@ void CheckParameters(int argc, char *argv[])
             " --mission <mission>    Mission number to play (1-3)\n"
             " --goodtimes            Disable copy protection quiz\n"
 #endif
-            , defaultSampleRate
+            , PORT_NAME, PORT_VERSION, gamename, prog, defaultSampleRate
         );
-        exit(1);
+
+        if(hasError) printf("\n");
+        fputs(help, stdout);
+#ifdef _WIN32
+        // there is no console on Windows
+        SDL_ShowSimpleMessageBox(hasError ? SDL_MESSAGEBOX_ERROR : SDL_MESSAGEBOX_INFORMATION,
+            PORT_NAME, help, NULL);
+#endif
+        exit(hasError ? 1 : 0);
     }
 
     if(sampleRateGiven && !audioBufferGiven)
