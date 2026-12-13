@@ -86,6 +86,34 @@ endif()
 if(MINGW)
     # Link the C/C++ runtime statically, so only SDL3.dll is needed next to the .exe
     target_link_options(${WOLF_BINARY} PRIVATE -static)
+
+    # Mark the program as running on Windows XP (5.1, 64-bit XP is 5.2).
+    # Some linkers mark programs as needing Vista (6.0) by default, which XP
+    # refuses to start. This doesn't affect newer Windows versions.
+    if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+        set(WOLF_WINVER_MINOR 1)
+    else()
+        set(WOLF_WINVER_MINOR 2)
+    endif()
+    target_link_options(${WOLF_BINARY} PRIVATE
+        -Wl,--major-subsystem-version,5 -Wl,--minor-subsystem-version,${WOLF_WINVER_MINOR}
+        -Wl,--major-os-version,5 -Wl,--minor-os-version,${WOLF_WINVER_MINOR})
+
+    # Programs only run on Windows XP if the toolchain uses the old msvcrt.dll
+    # C runtime. Toolchains using the newer UCRT need Windows Vista or newer.
+    include(CheckCXXSourceCompiles)
+    check_cxx_source_compiles("
+        #include <stdio.h>
+        #ifdef _UCRT
+        #error UCRT
+        #endif
+        int main() { return 0; }" WOLF_MINGW_MSVCRT)
+    if(WOLF_MINGW_MSVCRT)
+        message(STATUS "Windows C runtime: msvcrt.dll (the program also runs on Windows XP)")
+    else()
+        message(STATUS "Windows C runtime: UCRT (the program needs Windows Vista or newer; "
+                       "use a toolchain for msvcrt.dll for Windows XP, see BUILDING.md)")
+    endif()
 endif()
 
 if(WIN32)

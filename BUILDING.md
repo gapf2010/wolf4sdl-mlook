@@ -14,8 +14,11 @@ it as argument) and puts the finished programs into the folder `bin`:
 ./build.sh sod          # Spear of Destiny
 ./build.sh wl6 sod      # Wolfenstein 3D and Spear of Destiny
 ./build.sh all          # all four versions
-./build.sh --help       # all options (--make, --cmake, --debug, --clean)
+./build.sh --help       # all options (--make, --cmake, --debug, --clean, --winxp)
 ```
+
+`./build.sh sod --winxp` cross-compiles 32-bit Windows programs that also
+run on Windows XP, see [Windows XP](#windows-xp).
 
 On Windows with Visual Studio, use `build.bat` the same way from the
 *Developer Command Prompt for VS*, after telling it where SDL3 is (see
@@ -177,6 +180,56 @@ cmake --build build-win64 -j
 With llvm-mingw use `x86_64-w64-mingw32-clang++` as the compiler. The result
 is `build-win64/wolf3d.exe` plus `build-win64/SDL3.dll`.
 
+
+### Windows XP
+
+The game also runs on Windows XP (32-bit, and XP x64), but only if it is
+built with a MinGW toolchain that uses the old `msvcrt.dll` C runtime. Most
+current toolchains (MSYS2 UCRT64, the "ucrt" llvm-mingw, Visual Studio) use
+the newer UCRT, which XP doesn't have: the program then complains about
+missing `api-ms-win-crt-*.dll` files. CMake tells you which runtime your
+toolchain uses:
+
+```
+-- Windows C runtime: msvcrt.dll (the program also runs on Windows XP)
+```
+
+The easiest way is `build.sh` (on Linux, or in MSYS2 on Windows). You need:
+
+- the "msvcrt" variant of [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases),
+  e.g. `llvm-mingw-20251202-msvcrt-ubuntu-22.04-x86_64.tar.xz` (there are
+  also versions that run on Windows)
+- the SDL3 MinGW package `SDL3-devel-<version>-mingw.tar.gz` from the
+  [SDL releases page](https://github.com/libsdl-org/SDL/releases), extracted
+  into the source folder or anywhere else
+
+```sh
+WINXP_CXX=/path/to/llvm-mingw-msvcrt/bin/i686-w64-mingw32-clang++ \
+SDL3_MINGW=/path/to/SDL3-3.4.8 ./build.sh wl6 sod --winxp
+```
+
+The programs and `SDL3.dll` end up in `bin/winxp`. Without `WINXP_CXX` the
+script uses `i686-w64-mingw32-clang++` or `i686-w64-mingw32-g++` from the
+`PATH`; without `SDL3_MINGW` it looks for an `SDL3-*` folder in the source
+folder. It stops with a message if the compiler uses the UCRT runtime.
+
+Or by hand with CMake:
+
+```sh
+cmake -S . -B build-xp -DGAME=wl6 -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=i686 \
+    -DCMAKE_CXX_COMPILER=/path/to/llvm-mingw-msvcrt/bin/i686-w64-mingw32-clang++ \
+    -DCMAKE_PREFIX_PATH=$PWD/SDL3-3.4.8
+cmake --build build-xp -j
+```
+
+Use the 32-bit `SDL3.dll` of the official SDL3 MinGW package (it also uses
+`msvcrt.dll`); CMake copies it next to `wolf3d.exe`. The CMake build marks
+the program as running on Windows XP, so XP doesn't reject it as "not a
+valid Win32 application".
+
+On XP, SDL3 uses DirectSound for sound and Direct3D 9 (or software
+rendering) for the picture, so DirectX 9.0c should be installed.
 
 ## Building SDL3 from source
 

@@ -45,7 +45,8 @@ Main features:
 
  - Cross-plattform:
       Supported operating systems are at least:
-       - Windows (any version supported by SDL3, 32 and 64 bit)
+       - Windows XP and newer (32 and 64 bit; XP needs a build with a
+         toolchain for msvcrt.dll, see BUILDING.md)
        - Linux
        - BSD variants
       Only little endian platforms like x86 and ARM are supported, yet.
